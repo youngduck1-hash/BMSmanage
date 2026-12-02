@@ -56,7 +56,17 @@ import {
 // ============================================================================
 // 1. Firebase 초기화 및 안전한 환경 설정
 // ============================================================================
-const CUSTOM_FIREBASE_CONFIG = null;
+const CUSTOM_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCjbAJhw4993qGYTxI-Y77EAK9ddU2DKTM",
+  authDomain: "bms-check-list.firebaseapp.com",
+  databaseURL:
+    "https://bms-check-list-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "bms-check-list",
+  storageBucket: "bms-check-list.firebasestorage.app",
+  messagingSenderId: "321867643048",
+  appId: "1:321867643048:web:0095eb2af2d2c9d8ffaa9d",
+  measurementId: "G-7MFRBZ4NKB",
+};
 
 const isValidFirebaseConfig = (cfg) =>
   Boolean(
@@ -156,7 +166,7 @@ if (isValidFirebaseConfig(initialFirebaseConfig)) {
 
 const APP_ID = rawEnvAppId;
 const WORKREQ_DIRECT_URL =
-  "https://5y28mw.csb.app/?csb_is_trusted=true&form=workreq#workreq";
+  "https://bms-manage.vercel.app/?form=workreq#workreq";
 
 // ============================================================================
 // 2. IndexedDB 로컬 저장소 (운영 데이터 + 버전 히스토리 영구 보관)
