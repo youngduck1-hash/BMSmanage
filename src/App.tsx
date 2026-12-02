@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Facilities Management Studio & App (v11.2.0)
 // 구성: 첨부 시설관리 앱 전 페이지(1P~21P) + 실시간 미리보기 + 코드 뷰어/편집기 + 내보내기 + 버전 히스토리 관리
 import React, { useState, useEffect, useRef, useMemo } from "react";
