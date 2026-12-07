@@ -112,24 +112,31 @@ const parseUrlFirebaseConfig = () => {
 };
 
 const globalScope = typeof window !== 'undefined' ? window : {};
-const rawEnvFirebaseConfig =
-  typeof __firebase_config !== 'undefined' ? __firebase_config : globalScope.__firebase_config || null;
-const rawEnvAppId =
-  typeof __app_id !== 'undefined' && __app_id ? __app_id : globalScope.__app_id || 'bms-incheon-app';
-const rawEnvAuthToken =
-  typeof __initial_auth_token !== 'undefined' && __initial_auth_token
-    ? __initial_auth_token
-    : globalScope.__initial_auth_token || null;
+const rawEnvAppId = 'bms-incheon-app';
 
 const urlFirebaseConfig = parseUrlFirebaseConfig();
-const parsedGlobalFirebaseConfig = safeParseJson(rawEnvFirebaseConfig);
-const initialFirebaseConfig = isValidFirebaseConfig(parsedGlobalFirebaseConfig)
-  ? parsedGlobalFirebaseConfig
-  : isValidFirebaseConfig(CUSTOM_FIREBASE_CONFIG)
+
+// 1순위: 코드에 직접 입력된 CUSTOM_FIREBASE_CONFIG (bms-check-list)
+const initialFirebaseConfig = isValidFirebaseConfig(CUSTOM_FIREBASE_CONFIG)
   ? CUSTOM_FIREBASE_CONFIG
   : isValidFirebaseConfig(urlFirebaseConfig)
   ? urlFirebaseConfig
   : null;
+
+const formatFirebaseError = (err) => {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || err || '');
+  if (code.includes('permission-denied')) {
+    return `[${code}] Firestore 보안 규칙에서 읽기/쓰기 권한이 차단되었습니다.`;
+  }
+  if (code.includes('unauthorized-domain')) {
+    return `[${code}] Firebase Authentication > 승인된 도메인에 현재 주소를 추가해주세요.`;
+  }
+  if (code.includes('operation-not-allowed')) {
+    return `[${code}] Firebase Authentication > 익명(Anonymous) 로그인을 활성화해주세요.`;
+  }
+  return code ? `[${code}] ${msg}` : msg;
+};
 
 let fbApp = null;
 let fbAuth = null;
@@ -1097,15 +1104,18 @@ export default function App() {
     };
   }, [page, shortWorkUrl, syncPaused]);
 
-  // IndexedDB 초기 복원
+// IndexedDB 초기 복원 (bms-check-list와 다른 구 설정 캐시 자동 무시)
   useEffect(() => {
     let mounted = true;
     const initLocal = async () => {
-      if (urlFirebaseConfig) {
+      const targetProjectId = CUSTOM_FIREBASE_CONFIG?.projectId || '';
+      if (urlFirebaseConfig && (!targetProjectId || urlFirebaseConfig.projectId === targetProjectId)) {
         await idbSetItem('custom_firebase_config', urlFirebaseConfig);
-      } else if (!isValidFirebaseConfig(initialFirebaseConfig)) {
+      } else {
         const savedCfg = await idbGetItem('custom_firebase_config');
-        if (mounted && isValidFirebaseConfig(savedCfg)) {
+        if (savedCfg && targetProjectId && savedCfg.projectId !== targetProjectId) {
+          await idbSetItem('custom_firebase_config', null);
+        } else if (mounted && !isValidFirebaseConfig(initialFirebaseConfig) && isValidFirebaseConfig(savedCfg)) {
           try {
             const customApp = initializeApp(savedCfg, `bms_custom_${Date.now()}`);
             authRef.current = getAuth(customApp);
@@ -1117,15 +1127,16 @@ export default function App() {
         }
       }
 
-      const [savedCars, savedViols, savedNight, savedWr, savedEnv, savedUtil, savedVers] = await Promise.all([
-        idbGetItem('parking_registered_cars'),
-        idbGetItem('parking_violations'),
-        idbGetItem('night_data'),
-        idbGetItem('workreq_data'),
-        idbGetItem('env_data'),
-        idbGetItem('utility_data'),
-        idbGetItem('bms_version_history_v1')
-      ]);
+      const [savedCars, savedViols, savedNight, savedWr, savedEnv, savedUtil, savedVers] =
+        await Promise.all([
+          idbGetItem('parking_registered_cars'),
+          idbGetItem('parking_violations'),
+          idbGetItem('night_data'),
+          idbGetItem('workreq_data'),
+          idbGetItem('env_data'),
+          idbGetItem('utility_data'),
+          idbGetItem('bms_version_history_v1')
+        ]);
 
       if (!mounted) return;
       if (savedCars?.items?.length) {
@@ -1135,9 +1146,13 @@ export default function App() {
       if (Array.isArray(savedViols)) setViolations(savedViols);
       if (savedNight?.items) {
         if (Array.isArray(savedNight.deletedIds)) {
-          deletedNightIdsRef.current = Array.from(new Set([...deletedNightIdsRef.current, ...savedNight.deletedIds]));
+          deletedNightIdsRef.current = Array.from(
+            new Set([...deletedNightIdsRef.current, ...savedNight.deletedIds])
+          );
         }
-        setNightRecords((prev) => mergeNightRecords(prev, savedNight.items, deletedNightIdsRef.current));
+        setNightRecords((prev) =>
+          mergeNightRecords(prev, savedNight.items, deletedNightIdsRef.current)
+        );
       }
       if (Array.isArray(savedWr) && savedWr.length) setWorkReqList(savedWr);
       if (Array.isArray(savedEnv) && savedEnv.length) setEnvRecords(savedEnv);
@@ -1155,25 +1170,16 @@ export default function App() {
     };
   }, []);
 
-  // Firebase 인증
+  // Firebase 익명 인증 (bms-check-list 직접 연결)
   useEffect(() => {
     if (syncPaused || !isFirebaseReal || !authRef.current) {
       if (syncPaused) setUser(null);
       return;
     }
     const activeAuth = authRef.current;
-    const doAuth = async () => {
-      try {
-        if (rawEnvAuthToken && activeAuth === fbAuth) {
-          await signInWithCustomToken(activeAuth, rawEnvAuthToken).catch(() => signInAnonymously(activeAuth));
-        } else {
-          await signInAnonymously(activeAuth);
-        }
-      } catch (e) {
-        setCloudErrorMsg(String(e?.message || '인증 오류'));
-      }
-    };
-    doAuth();
+    signInAnonymously(activeAuth).catch((e) => {
+      setCloudErrorMsg(formatFirebaseError(e));
+    });
     const unsub = onAuthStateChanged(activeAuth, (u) => {
       setUser(u);
       if (u) setCloudErrorMsg('');
@@ -1181,7 +1187,7 @@ export default function App() {
     return () => unsub();
   }, [fbRuntimeKey, isFirebaseReal, syncPaused]);
 
-  // 야간보안 실시간 구독
+// 야간보안 실시간 구독
   useEffect(() => {
     if (syncPaused || !user || !isFirebaseReal || !dbRef.current) return;
     const nightColRef = collection(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'night_records');
@@ -1216,7 +1222,7 @@ export default function App() {
         });
         if (isCloudLoadedRef.current && hasRemoteUpdate) showToast('🔔 다른 기기의 야간보안 점검 기록이 반영되었습니다!');
       },
-      (err) => setCloudErrorMsg(String(err?.message || '실시간 수신 오류'))
+      (err) => setCloudErrorMsg(formatFirebaseError(err))
     );
     return () => unsub();
   }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
@@ -1262,7 +1268,7 @@ export default function App() {
         });
         isCloudLoadedRef.current = true;
       },
-      (err) => setCloudErrorMsg(String(err?.message || '동기화 오류'))
+      (err) => setCloudErrorMsg(formatFirebaseError(err))
     );
     return () => unsub();
   }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
@@ -1294,8 +1300,9 @@ export default function App() {
       if (toastSuccess) showToast(`✅ ${toastSuccess} (로컬 보관)`);
       return false;
     } catch (e) {
-      setCloudErrorMsg(String(e?.message || '저장 오류'));
-      if (toastSuccess) showToast('⚠️ 저장 중 오류가 발생했습니다.');
+      const errMsg = formatFirebaseError(e);
+      setCloudErrorMsg(errMsg);
+      if (toastSuccess) showToast(`⚠️ 클라우드 저장 실패: ${errMsg}`);
       return false;
     }
   };
@@ -1329,8 +1336,9 @@ export default function App() {
       await setDoc(doc(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'night_records', clean.id), clean);
       return { ok: true };
     } catch (e) {
-      setCloudErrorMsg(String(e?.message || '저장 실패'));
-      return { ok: false, reason: String(e?.message || 'error') };
+      const errMsg = formatFirebaseError(e);
+      setCloudErrorMsg(errMsg);
+      return { ok: false, reason: errMsg };
     }
   };
 
@@ -1364,7 +1372,9 @@ export default function App() {
       });
       if (showFeedback) showToast(`✅ 클라우드 점검기록 ${activeItems.length}건을 불러왔습니다!`);
     } catch (e) {
-      if (showFeedback) showToast('⚠️ 새로고침 오류');
+      const errMsg = formatFirebaseError(e);
+      setCloudErrorMsg(errMsg);
+      if (showFeedback) showToast(`⚠️ 새로고침 오류: ${errMsg}`);
     }
   };
 
