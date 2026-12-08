@@ -1005,8 +1005,8 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
             new Set([...deletedNightIdsRef.current, ...savedNight.deletedIds])
           );
         }
-        setNightRecords((prev) =>
-          mergeNightRecords(prev, savedNight.items, deletedNightIdsRef.current)
+        setNightRecords(() =>
+          mergeNightRecords(savedNight.items, [], deletedNightIdsRef.current)
         );
       }
       if (Array.isArray(savedWr) && savedWr.length) setWorkReqList(savedWr);
