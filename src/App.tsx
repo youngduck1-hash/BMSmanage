@@ -2240,8 +2240,64 @@ const builtInVers = createInitialVersionHistory();
           <button type="button" onClick={() => setPage(2)} className="mt-5 w-full bg-[#2952ff] hover:bg-blue-700 text-white font-black py-4 rounded-2xl text-xl shadow-lg active:scale-95 transition">
             접속하기 →
           </button>
-          <button type="button" onClick={() => setShowResetModal(true)} className="mt-2 w-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-black py-2 rounded-2xl text-xs flex items-center justify-center gap-1.5">
-            <RefreshCw className="w-3.5 h-3.5" />오류 시 정지하고 다시 셋팅하기
+         <button
+            type="button"
+            onClick={handleLoginEnter}
+            className="mt-4 w-full bg-[#2952ff] hover:bg-blue-700 text-white font-black py-4 rounded-2xl text-xl shadow-lg active:scale-95 transition"
+          >
+            접속하기 →
+          </button>
+
+          {/* 이 모바일 기기 전용 최근 로그인 기록 */}
+          {myLoginHistory.length > 0 && (
+            <div className="mt-2.5 bg-slate-50 border border-slate-200 rounded-2xl p-2.5">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-black text-slate-700">
+                  📱 내 기기 로그인 기록 (최근 {myLoginHistory.length}건)
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setMyLoginHistory([]);
+                    try {
+                      window.localStorage.removeItem(LOCAL_LOGIN_LOG_KEY);
+                    } catch (e) {}
+                    await idbSetItem(LOCAL_LOGIN_LOG_KEY, []);
+                    showToast('내 기기 로그인 기록을 비웠습니다.');
+                  }}
+                  className="text-[10px] font-bold text-slate-400 hover:text-red-500"
+                >
+                  기록지우기
+                </button>
+              </div>
+              <div className="space-y-1 max-h-24 overflow-y-auto">
+                {myLoginHistory.slice(0, 5).map((log) => (
+                  <button
+                    key={log.id}
+                    type="button"
+                    onClick={() => {
+                      setBranchName(log.branchName);
+                      setUserName(log.userName);
+                    }}
+                    className="w-full flex items-center justify-between px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-blue-50 text-[10.5px]"
+                  >
+                    <span className="font-black text-slate-800">
+                      {log.branchName} · {log.userName}
+                    </span>
+                    <span className="text-slate-500 font-semibold">{log.loginAt}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowResetModal(true)}
+            className="mt-2 w-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-black py-2 rounded-2xl text-xs flex items-center justify-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            오류 시 정지하고 다시 셋팅하기
           </button>
           {renderFooterBar()}
         </PageShell>
