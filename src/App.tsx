@@ -1939,7 +1939,7 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
             ))}
             <button type="button" onClick={() => syncNightFromCloud(true)} className="py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black">새로고침</button>
           </div>
-          <div className="flex gap-1.5 mb-2">
+         <div className="flex gap-1.5 mb-2">
             <button
               type="button"
               onClick={async () => {
@@ -1947,8 +1947,13 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
                 const next = nightRecords.filter((r) => !checkedNightIds.includes(r.id));
                 setNightRecords(next);
                 await deleteNightIdsFromCloud(checkedNightIds);
+                await idbSetItem('night_data', {
+                  items: next,
+                  deletedIds: deletedNightIdsRef.current,
+                  updatedAtMs: Date.now()
+                });
                 setCheckedNightIds([]);
-                showToast('선택 항목 삭제 완료');
+                showToast('선택 항목이 영구 삭제되었습니다.');
               }}
               className="flex-1 bg-slate-200 text-slate-800 font-black py-1.5 rounded-xl text-xs"
             >
@@ -1957,11 +1962,16 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
             <button
               type="button"
               onClick={async () => {
-                const allIds = nightRecords.map((r) => r.id);
+                const allIds = Array.from(new Set([...nightRecords.map((r) => r.id), DEFAULT_NIGHT_RECORD.id]));
                 setNightRecords([]);
                 setCheckedNightIds([]);
                 await deleteNightIdsFromCloud(allIds);
-                showToast('전체 삭제 완료');
+                await idbSetItem('night_data', {
+                  items: [],
+                  deletedIds: deletedNightIdsRef.current,
+                  updatedAtMs: Date.now()
+                });
+                showToast('전체 항목이 영구 삭제되었습니다.');
               }}
               className="flex-1 bg-red-600 text-white font-black py-1.5 rounded-xl text-xs"
             >
