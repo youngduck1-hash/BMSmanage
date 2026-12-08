@@ -2071,6 +2071,28 @@ export default function App() {
       return (
         <PageShell deviceMode={previewDevice}>
           <div className="bg-[#1f497d] text-white text-2xl font-black py-3 rounded-2xl text-center mb-2 shadow">보안점검 결과표</div>
+                    {/* 실시간 서버 연동 상태 + 내 폰 자료 일괄 업로드 바 */}
+          <div className="mb-2 p-2 rounded-xl border bg-slate-50 border-slate-200 space-y-1.5">
+            <div className="flex items-center justify-between gap-1 text-[11px] font-black">
+              <span className="truncate text-slate-800">
+                {cloudErrorMsg
+                  ? '⚠️ 서버 연결 차단됨'
+                  : `☁️ ${activeProjectId || 'bms-check-list'} 서버 ${nightCloudCount}건 · 화면 ${nightRecords.length}건`}
+              </span>
+              <button
+                type="button"
+                onClick={uploadAllLocalNightToCloud}
+                className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black shrink-0 shadow"
+              >
+                ☁️ 내 폰 자료 서버로 올리기
+              </button>
+            </div>
+            {cloudErrorMsg && (
+              <div className="p-1.5 rounded-lg bg-red-100 border border-red-300 text-[10px] font-bold text-red-700 break-all">
+                {cloudErrorMsg}
+              </div>
+            )}
+          </div>
           <div className="grid grid-cols-5 gap-1 mb-2">
             {[
               { k: 'all', l: '전체', fn: () => setNightPeriodTab('all') },
