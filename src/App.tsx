@@ -1021,6 +1021,16 @@ const buildStandaloneHtmlSource = ({
 
 // ★ 앞으로 업데이트할 때는 이 배열 맨 위에 1개 항목만 추가하면 전 기기에 자동 버전업 표시됩니다.
 const RELEASE_CHANGELOG = [
+ {
+    id: 'ver_11_3_1',
+    version: 'v11.3.1',
+    date: '2026-12-08 18:15',
+    author: '김영덕',
+    tag: '기능추가',
+    isRelease: true,
+    title: '모바일 PDF/인쇄창 복귀 버튼 추가 및 기기별 로그인 기록 저장',
+    details: '모바일 PDF/인쇄 미리보기 상단에 이전으로·홈화면·인쇄 버튼을 추가(출력 시 자동 숨김)하고, 각 직원의 모바일에 본인 로그인 정보와 이력이 유지되도록 개선했습니다.'
+  },
   {
     id: 'ver_11_3_0',
     version: 'v11.3.0',
