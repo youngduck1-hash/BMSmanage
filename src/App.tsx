@@ -2247,10 +2247,7 @@ const builtInVers = createInitialVersionHistory();
             </div>
           </div>
 
-          <button type="button" onClick={() => setPage(2)} className="mt-5 w-full bg-[#2952ff] hover:bg-blue-700 text-white font-black py-4 rounded-2xl text-xl shadow-lg active:scale-95 transition">
-            접속하기 →
-          </button>
-         <button
+                   <button
             type="button"
             onClick={handleLoginEnter}
             className="mt-4 w-full bg-[#2952ff] hover:bg-blue-700 text-white font-black py-4 rounded-2xl text-xl shadow-lg active:scale-95 transition"
