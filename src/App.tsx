@@ -972,78 +972,120 @@ const buildStandaloneHtmlSource = ({
 </html>`;
 };
 
+// ★ 앞으로 업데이트할 때는 이 배열 맨 위에 1개 항목만 추가하면 전 기기에 자동 버전업 표시됩니다.
+const RELEASE_CHANGELOG = [
+  {
+    id: 'ver_11_3_0',
+    version: 'v11.3.0',
+    date: '2026-12-08 17:45',
+    author: '김영덕',
+    tag: '기능추가',
+    isRelease: true,
+    title: '버전업 자동 감지(NEW 배지) 및 업데이트 히스토리 자동 병합',
+    details: 'GitHub/Vercel 배포 시 구버전 캐시가 최신 버전을 덮어쓰던 오류를 수정하고, 새 버전 자동 전환 및 업데이트 내역 알림 배지를 적용했습니다.'
+  },
+  {
+    id: 'ver_11_2_3',
+    version: 'v11.2.3',
+    date: '2026-12-08 16:30',
+    author: '김영덕',
+    tag: '버그수정',
+    isRelease: true,
+    title: 'Firestore REST 자동 전환 엔진 적용 (초기화 오류 해결)',
+    details: 'Vercel 빌드 시 발생하던 Service firestore is not available / auth 미등록 오류를 REST API 자동 폴백으로 해결하고 실시간 동기화를 복구했습니다.'
+  },
+  {
+    id: 'ver_11_2_2',
+    version: 'v11.2.2',
+    date: '2026-12-08 15:10',
+    author: '김영덕',
+    tag: '기능추가',
+    isRelease: true,
+    title: '10F 샘플 영구 삭제·환경개선 층수(옥상~B7) 확장·TO-BE 기본값 적용',
+    details: '보안점검 결과표의 10F 샘플 재노출 오류를 제거하고, 환경개선 층수를 옥상·12F~B7까지 확장 및 TO-BE 개선조치 기본값을 "조치완료"로 설정했습니다.'
+  },
+  {
+    id: 'ver_11_2_1',
+    version: 'v11.2.1',
+    date: '2026-12-07 18:00',
+    author: '김영덕',
+    tag: '안정화',
+    isRelease: true,
+    title: 'bms-check-list 최우선 연결 및 환경개선 드롭다운 가시성 수정',
+    details: '외부 주입 서버 대신 bms-check-list와 bms-incheon-app 경로를 고정 연결하고, 환경개선 층 선택 글자가 안 보이던 색상 상속 오류를 수정했습니다.'
+  },
+  {
+    id: 'ver_11_2_0',
+    version: 'v11.2.0',
+    date: '2026-12-02 13:38',
+    author: '김영덕',
+    tag: '기능추가',
+    isRelease: true,
+    title: '코드·미리보기·내보내기 스튜디오 & 버전 히스토리 통합 (1P~21P 완성)',
+    details: '작업신청서 하단/관리자 7열/출력용, 환경개선(AS-IS/TO-BE/결과보고), 수도광열비 전 화면 완성 및 코드 편집·내보내기·버전 Diff/복원 탑재.'
+  },
+  {
+    id: 'ver_11_1_0',
+    version: 'v11.1.0',
+    date: '2026-12-02 09:30',
+    author: '김영덕',
+    tag: '안정화',
+    isRelease: true,
+    title: '클린 빌드 및 단계별 안전 점검 모드 추가',
+    details: '자동연동 정지/재개 스위치 및 단계별 바로가기 메뉴 추가.'
+  }
+];
+
+const CURRENT_APP_VERSION = RELEASE_CHANGELOG[0].version;
+const LATEST_RELEASE_ID = RELEASE_CHANGELOG[0].id;
+
 const createInitialVersionHistory = () => {
   const baseCounts = {
     parking: DEFAULT_PARKING_CARS.length,
     violations: 0,
-    night: 1,
+    night: 0,
     workReq: DEFAULT_WORKREQ_LIST.length,
     env: DEFAULT_ENV_RECORDS.length
   };
-  const v1120Tsx = buildReactTsxSource({ version: 'v11.2.0', branchName: '인천점', userName: '김영덕', activeProjectId: '', counts: baseCounts });
-  const v1120Html = buildStandaloneHtmlSource({
-    version: 'v11.2.0',
-    branchName: '인천점',
-    userName: '김영덕',
-    parkingCars: DEFAULT_PARKING_CARS,
-    violations: [],
-    nightRecords: [DEFAULT_NIGHT_RECORD],
-    workReqList: DEFAULT_WORKREQ_LIST,
-    envRecords: DEFAULT_ENV_RECORDS,
-    utilityRows: DEFAULT_UTILITY_DATA
-  });
-  const v1110Tsx = buildReactTsxSource({
-    version: 'v11.1.0',
-    branchName: '인천점',
-    userName: '김영덕',
-    activeProjectId: '',
-    counts: { ...baseCounts, env: 0 }
-  }).replace('정상작동', '안전점검모드');
-
-  return [
-    {
-      id: 'ver_11_2_0',
-      version: 'v11.2.0',
-      date: '2026-12-02 13:38',
-      author: '김영덕',
-      tag: '기능추가',
-      title: '코드·미리보기·내보내기 스튜디오 & 버전 히스토리 통합 (1P~21P 완성)',
-      details: '작업신청서 하단/관리자 7열/출력용, 환경개선(AS-IS/TO-BE/결과보고), 수도광열비 전 화면 완성 및 코드 편집·내보내기·버전 Diff/복원 탑재.',
-      codeTsx: v1120Tsx,
-      codeHtml: v1120Html,
-      configSnapshot: { branchName: '인천점', userName: '김영덕' },
-      dataSnapshot: {
-        parkingCars: DEFAULT_PARKING_CARS,
-        violations: [],
-        nightRecords: [DEFAULT_NIGHT_RECORD],
-        workReqList: DEFAULT_WORKREQ_LIST,
-        envRecords: DEFAULT_ENV_RECORDS,
-        utilityRows: DEFAULT_UTILITY_DATA
-      }
-    },
-    {
-      id: 'ver_11_1_0',
-      version: 'v11.1.0',
-      date: '2026-12-02 09:30',
-      author: '김영덕',
-      tag: '안정화',
-      title: '클린 빌드 및 단계별 안전 점검 모드 추가',
-      details: '자동연동 정지/재개 스위치 및 단계별 바로가기 메뉴 추가.',
-      codeTsx: v1110Tsx,
-      codeHtml: v1120Html.replace(/v11\.2\.0/g, 'v11.1.0'),
-      configSnapshot: { branchName: '인천점', userName: '김영덕' },
-      dataSnapshot: {
-        parkingCars: DEFAULT_PARKING_CARS,
-        violations: [],
-        nightRecords: [DEFAULT_NIGHT_RECORD],
-        workReqList: DEFAULT_WORKREQ_LIST,
-        envRecords: [],
-        utilityRows: DEFAULT_UTILITY_DATA
-      }
+  return RELEASE_CHANGELOG.map((rel) => ({
+    ...rel,
+    codeTsx: buildReactTsxSource({
+      version: rel.version,
+      branchName: '인천점',
+      userName: '김영덕',
+      activeProjectId: 'bms-check-list',
+      counts: baseCounts
+    }),
+    codeHtml: buildStandaloneHtmlSource({
+      version: rel.version,
+      branchName: '인천점',
+      userName: '김영덕',
+      parkingCars: DEFAULT_PARKING_CARS,
+      violations: [],
+      nightRecords: [],
+      workReqList: DEFAULT_WORKREQ_LIST,
+      envRecords: DEFAULT_ENV_RECORDS,
+      utilityRows: DEFAULT_UTILITY_DATA
+    }),
+    configSnapshot: { branchName: '인천점', userName: '김영덕' },
+    dataSnapshot: {
+      parkingCars: DEFAULT_PARKING_CARS,
+      violations: [],
+      nightRecords: [],
+      workReqList: DEFAULT_WORKREQ_LIST,
+      envRecords: DEFAULT_ENV_RECORDS,
+      utilityRows: DEFAULT_UTILITY_DATA
     }
-  ];
+  }));
 };
 
+// 공식 배포 히스토리 + 사용자 저장 스냅샷 자동 병합 (구버전 캐시 덮어쓰기 방지)
+const mergeVersionHistory = (builtInList, savedList) => {
+  const builtInMap = new Map(toArray(builtInList).map((v) => [v.id, v]));
+  const customOnly = toArray(savedList).filter((v) => v && v.id && !builtInMap.has(v.id));
+  const combined = [...toArray(builtInList), ...customOnly];
+  return combined.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+};
 // 디바이스 크기별 앱 래퍼
 function PageShell({ deviceMode = 'mobile', children }) {
   const widthClass = deviceMode === 'mobile' ? 'max-w-[390px]' : deviceMode === 'tablet' ? 'max-w-[660px]' : 'max-w-2xl';
