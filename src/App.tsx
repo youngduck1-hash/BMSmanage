@@ -1124,16 +1124,22 @@ export default function App() {
   const [codeSearch, setCodeSearch] = useState('');
   const [codeFontSize, setCodeFontSize] = useState(12);
 
-  // 버전 히스토리 상태
+// 버전 히스토리 상태
   const [versionHistory, setVersionHistory] = useState(() => createInitialVersionHistory());
-  const [activeVersionId, setActiveVersionId] = useState('ver_11_2_0');
+  const [activeVersionId, setActiveVersionId] = useState(LATEST_RELEASE_ID);
+  const [hasNewUpdate, setHasNewUpdate] = useState(false);
   const [historyTagFilter, setHistoryTagFilter] = useState('전체');
   const [historySearch, setHistorySearch] = useState('');
-  const [diffBaseId, setDiffBaseId] = useState('ver_11_1_0');
-  const [diffTargetId, setDiffTargetId] = useState('ver_11_2_0');
+  const [diffBaseId, setDiffBaseId] = useState(RELEASE_CHANGELOG[1]?.id || LATEST_RELEASE_ID);
+  const [diffTargetId, setDiffTargetId] = useState(LATEST_RELEASE_ID);
   const [diffCodeType, setDiffCodeType] = useState('tsx');
   const [showNewVersionModal, setShowNewVersionModal] = useState(false);
-  const [newVerForm, setNewVerForm] = useState({ version: 'v11.2.1', tag: '기능추가', title: '', details: '' });
+  const [newVerForm, setNewVerForm] = useState({
+    version: suggestNextVersion(CURRENT_APP_VERSION),
+    tag: '기능추가',
+    title: '',
+    details: ''
+  });
   const [rollbackTarget, setRollbackTarget] = useState(null);
   const [restoreWithData, setRestoreWithData] = useState(true);
   const [deleteVerTarget, setDeleteVerTarget] = useState(null);
