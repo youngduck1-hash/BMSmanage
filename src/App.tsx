@@ -497,7 +497,55 @@ const renderAdjustedPlateImage = (srcDataUrl, zoom = 1, offsetX = 0, offsetY = 0
   });
 
 const exportHtmlReport = async (mode, filename, title, htmlBody) => {
-  const fullHtml = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>${title}</title><style>body{font-family:'Malgun Gothic',sans-serif;margin:16px;color:#111;background:#fff}h2{background:#1f497d;color:#fff;padding:10px 14px;border-radius:10px;text-align:center;margin:0 0 12px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #333;padding:6px;text-align:center;vertical-align:middle}th{background:#e2e8f0;font-weight:900}img{border-radius:6px;object-fit:cover}@media print{.no-print{display:none!important}body{margin:6mm}}</style></head><body>${htmlBody}</body></html>`;
+  const curPage = (typeof window !== 'undefined' && window.__bmsCurrentPage) || 12;
+  const baseUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://bms-manage.vercel.app/';
+  const prevUrl = `${baseUrl}?page=${curPage}`;
+  const homeUrl = `${baseUrl}?page=2`;
+
+  const navBarHtml = `
+    <div class="no-print nav-bar">
+      <button type="button" class="nav-btn nav-prev" onclick="goBackToApp()">← 이전으로</button>
+      <button type="button" class="nav-btn nav-home" onclick="goHomeApp()">🏠 홈화면</button>
+      <button type="button" class="nav-btn nav-print" onclick="window.print()">🖨️ 인쇄/PDF</button>
+    </div>
+  `;
+
+  const navScriptHtml = `
+    <script>
+      function goBackToApp() {
+        try {
+          if (window.opener && !window.opener.closed) {
+            window.opener.focus();
+            window.close();
+          }
+        } catch (e) {}
+        setTimeout(function() {
+          location.href = '${prevUrl}';
+        }, 180);
+      }
+      function goHomeApp() {
+        location.href = '${homeUrl}';
+      }
+    <\/script>
+  `;
+
+  const fullHtml = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>${title}</title><style>
+    body{font-family:'Malgun Gothic',sans-serif;margin:12px;color:#111;background:#fff}
+    .nav-bar{position:sticky;top:0;z-index:999;display:flex;gap:8px;background:#f8fafc;padding:10px;margin:-12px -12px 14px;border-bottom:2px solid #cbd5e1;box-shadow:0 2px 6px rgba(0,0,0,0.08)}
+    .nav-btn{flex:1;border:none;border-radius:12px;padding:11px 8px;font-size:13px;font-weight:900;cursor:pointer}
+    .nav-prev{background:#cbd5e1;color:#0f172a}
+    .nav-home{background:#2952ff;color:#fff}
+    .nav-print{background:#0f766e;color:#fff}
+    h2{background:#1f497d;color:#fff;padding:10px 14px;border-radius:10px;text-align:center;margin:0 0 12px;font-size:17px}
+    table{width:100%;border-collapse:collapse;font-size:12px}
+    th,td{border:1px solid #333;padding:6px 4px;text-align:center;vertical-align:middle;word-break:keep-all}
+    th{background:#e2e8f0;font-weight:900;white-space:nowrap}
+    img{border-radius:6px;object-fit:cover;max-width:100%}
+    @media print{.no-print{display:none!important}body{margin:6mm}}
+  </style></head><body>${navBarHtml}${htmlBody}${navScriptHtml}</body></html>`;
 
   if (mode === 'print' || mode === 'pdf') {
     const win = window.open('', '_blank');
@@ -510,7 +558,7 @@ const exportHtmlReport = async (mode, filename, title, htmlBody) => {
           win.focus();
           win.print();
         } catch (e) {}
-      }, 300);
+      }, 350);
       return true;
     }
     return false;
@@ -537,7 +585,6 @@ const exportHtmlReport = async (mode, filename, title, htmlBody) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return true;
 };
-
 // 줄 단위 코드 비교(Diff) 계산 (LCS)
 const computeLineDiff = (baseText = '', targetText = '') => {
   const a = String(baseText).split('\n').slice(0, 350);
