@@ -863,9 +863,14 @@ export default function App() {
   const [shortWorkUrl, setShortWorkUrl] = useState('');
   const [useShortUrl, setUseShortUrl] = useState(true);
 
-  const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
+const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
   const [envPreForm, setEnvPreForm] = useState({ floor: '1F', location: '', problem: '', beforePhoto: '' });
-  const [envResultForm, setEnvResultForm] = useState({ selectedId: '', action: '', completeDate: getTodayIso(), afterPhoto: '' });
+  const [envResultForm, setEnvResultForm] = useState({
+    selectedId: '',
+    action: '조치완료',
+    completeDate: getTodayIso(),
+    afterPhoto: ''
+  });
   const [checkedEnvIds, setCheckedEnvIds] = useState([]);
 
   const [utilityRows, setUtilityRows] = useState(DEFAULT_UTILITY_DATA);
