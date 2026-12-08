@@ -148,38 +148,154 @@ let fbApp = null;
 let fbAuth = null;
 let fbDb = null;
 let fbInitError = '';
+let activeFirebaseConfig = initialFirebaseConfig;
+
+// Firebase SDK 번들 충돌 시에도 100% 작동하는 Firestore REST API 헬퍼
+let cachedRestToken = '';
+let cachedRestTokenExp = 0;
+let restAuthDisabled = false;
+
+const toFsValue = (val) => {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === 'boolean') return { booleanValue: val };
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return { integerValue: '0' };
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  return { stringValue: String(val) };
+};
+
+const toFsFields = (obj) => {
+  const fields = {};
+  Object.entries(obj || {}).forEach(([k, v]) => {
+    fields[k] = toFsValue(v);
+  });
+  return fields;
+};
+
+const fromFsValue = (v) => {
+  if (!v || typeof v !== 'object') return '';
+  if ('stringValue' in v) return v.stringValue;
+  if ('booleanValue' in v) return Boolean(v.booleanValue);
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('nullValue' in v) return null;
+  return '';
+};
+
+const fromFsFields = (fields) => {
+  const out = {};
+  Object.entries(fields || {}).forEach(([k, v]) => {
+    out[k] = fromFsValue(v);
+  });
+  return out;
+};
+
+const getRestHeaders = async (cfg) => {
+  const headers = { 'Content-Type': 'application/json' };
+  const now = Date.now();
+  if ((!cachedRestToken || now >= cachedRestTokenExp) && !restAuthDisabled && cfg?.apiKey) {
+    try {
+      const res = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(cfg.apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ returnSecureToken: true })
+        }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.idToken) {
+          cachedRestToken = json.idToken;
+          cachedRestTokenExp = now + 50 * 60 * 1000;
+        }
+      } else {
+        restAuthDisabled = true;
+      }
+    } catch (e) {}
+  }
+  if (cachedRestToken) {
+    headers.Authorization = `Bearer ${cachedRestToken}`;
+  }
+  return headers;
+};
+
+const restListCollection = async (cfg, colPath) => {
+  const headers = await getRestHeaders(cfg);
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/${colPath}?pageSize=300&key=${encodeURIComponent(cfg.apiKey)}`;
+  const res = await fetch(url, { method: 'GET', headers });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw {
+      code: String(json?.error?.status || res.status).toLowerCase().replace(/_/g, '-'),
+      message: json?.error?.message || `HTTP ${res.status}`
+    };
+  }
+  const docs = Array.isArray(json?.documents) ? json.documents : [];
+  return docs.map((d) => {
+    const id = String(d?.name || '').split('/').pop() || '';
+    return { _docId: id, ...fromFsFields(d?.fields) };
+  });
+};
+
+const restSetDocument = async (cfg, colPath, docId, dataObj, mergeFields = null) => {
+  const headers = await getRestHeaders(cfg);
+  let query = `key=${encodeURIComponent(cfg.apiKey)}`;
+  if (Array.isArray(mergeFields) && mergeFields.length) {
+    query += '&' + mergeFields.map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join('&');
+  }
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/${colPath}/${encodeURIComponent(docId)}?${query}`;
+  const res = await fetch(url, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ fields: toFsFields(dataObj) })
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw {
+      code: String(json?.error?.status || res.status).toLowerCase().replace(/_/g, '-'),
+      message: json?.error?.message || `HTTP ${res.status}`
+    };
+  }
+  return true;
+};
 
 const initFirebaseServices = (cfg) => {
   if (!isValidFirebaseConfig(cfg)) {
     fbInitError = '유효한 Firebase 설정값이 없습니다.';
     return { app: null, auth: null, db: null };
   }
+  activeFirebaseConfig = cfg;
   try {
     const app = getApps().length > 0 ? getApp() : initializeApp(cfg);
-
-    // Firestore를 먼저 독립 초기화 (Auth 오류가 나도 DB 연결은 정상 유지)
     let db = null;
     try {
       db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
     } catch (fsErr) {
-      db = getFirestore(app);
+      try {
+        db = getFirestore(app);
+      } catch (e2) {
+        db = null;
+      }
     }
-
-    // Auth는 별도 try로 감싸서 미등록 환경에서도 앱이 멈추지 않도록 처리
     let auth = null;
     try {
       auth = getAuth(app);
     } catch (authErr) {
       auth = null;
     }
-
     fbApp = app;
     fbAuth = auth;
     fbDb = db;
+    // SDK가 미등록 상태여도 REST API로 자동 연동되므로 초기화 오류로 차단하지 않음
     fbInitError = '';
     return { app, auth, db };
   } catch (e) {
-    fbInitError = formatFirebaseError(e, '초기화오류');
+    fbApp = null;
+    fbAuth = null;
+    fbDb = null;
+    fbInitError = '';
     return { app: null, auth: null, db: null };
   }
 };
