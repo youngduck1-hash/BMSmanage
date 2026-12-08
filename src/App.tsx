@@ -1360,11 +1360,26 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
       if (Array.isArray(savedWr) && savedWr.length) setWorkReqList(savedWr);
       if (Array.isArray(savedEnv) && savedEnv.length) setEnvRecords(savedEnv);
       if (Array.isArray(savedUtil) && savedUtil.length) setUtilityRows(savedUtil);
-      if (Array.isArray(savedVers) && savedVers.length) {
-        setVersionHistory(savedVers);
-        setActiveVersionId(savedVers[0].id);
-        setDiffTargetId(savedVers[0].id);
-        if (savedVers[1]) setDiffBaseId(savedVers[1].id);
+const builtInVers = createInitialVersionHistory();
+      const mergedVers =
+        Array.isArray(savedVers) && savedVers.length
+          ? mergeVersionHistory(builtInVers, savedVers)
+          : builtInVers;
+      const lastSeenVersion = await idbGetItem('last_seen_app_version');
+
+      setVersionHistory(mergedVers);
+      await idbSetItem('bms_version_history_v1', mergedVers);
+
+      if (lastSeenVersion !== CURRENT_APP_VERSION) {
+        setActiveVersionId(LATEST_RELEASE_ID);
+        setDiffTargetId(LATEST_RELEASE_ID);
+        if (mergedVers[1]) setDiffBaseId(mergedVers[1].id);
+        setHasNewUpdate(true);
+        showToast(`🎉 새 버전(${CURRENT_APP_VERSION}) 업데이트가 반영되었습니다!`);
+      } else {
+        setActiveVersionId(mergedVers[0].id);
+        setDiffTargetId(mergedVers[0].id);
+        if (mergedVers[1]) setDiffBaseId(mergedVers[1].id);
       }
     };
     initLocal();
