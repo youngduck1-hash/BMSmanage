@@ -3286,23 +3286,78 @@ const builtInVers = createInitialVersionHistory();
 
       {showVersionModal && (
         <div className="fixed inset-0 z-[9999] bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl border-2 border-slate-700 space-y-3">
+          <div className="w-full max-w-sm bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-2 border-slate-700 space-y-3">
             <div className="flex items-center justify-between bg-slate-800 text-white px-4 py-2.5 rounded-xl">
               <span className="font-black text-sm">업데이트 내역 ({APP_VERSION})</span>
-              <button type="button" onClick={() => setShowVersionModal(false)}><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setShowVersionModal(false)}>
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
+
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px]">
+              <div className="font-black text-emerald-800">
+                현재 적용된 최신 배포: {CURRENT_APP_VERSION}
+              </div>
+              <div className="text-emerald-700 font-bold mt-0.5">
+                {RELEASE_CHANGELOG[0]?.title}
+              </div>
+            </div>
+
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
               {versionHistory.map((v) => (
-                <div key={v.id} className={`border rounded-xl p-2.5 ${v.id === activeVersionId ? 'bg-blue-50 border-blue-400' : 'bg-slate-50 border-slate-200'}`}>
-                  <div className="flex justify-between text-xs font-black text-blue-700"><span>{v.version}</span><span className="text-slate-500 text-[10px]">{v.date}</span></div>
-                  <div className="text-xs font-black mt-0.5">{v.title}</div>
-                  <div className="text-[11px] text-slate-600 mt-0.5">{v.details}</div>
+                <div
+                  key={v.id}
+                  className={`border rounded-xl p-2.5 ${
+                    v.id === activeVersionId
+                      ? 'bg-blue-50 border-blue-400'
+                      : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-xs font-black">
+                    <div className="flex items-center gap-1.5 text-blue-700">
+                      <span>{v.version}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${
+                          v.isRelease
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {v.isRelease ? '공식배포' : '스냅샷'}
+                      </span>
+                      {v.version === CURRENT_APP_VERSION && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[9px] font-black">
+                          최신
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-slate-500 text-[10px]">{v.date}</span>
+                  </div>
+                  <div className="text-xs font-black text-slate-900 mt-1">{v.title}</div>
+                  <div className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">{v.details}</div>
                 </div>
               ))}
             </div>
+
             <div className="flex gap-2">
-              <button type="button" onClick={() => { setShowVersionModal(false); setFullscreenApp(false); setStudioTab('history'); }} className="flex-1 bg-indigo-600 text-white font-black py-2.5 rounded-xl text-xs">버전관리 탭 열기</button>
-              <button type="button" onClick={() => setShowVersionModal(false)} className="flex-1 bg-slate-800 text-white font-black py-2.5 rounded-xl text-xs">닫기</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowVersionModal(false);
+                  setFullscreenApp(false);
+                  setStudioTab('history');
+                }}
+                className="flex-1 bg-indigo-600 text-white font-black py-2.5 rounded-xl text-xs"
+              >
+                버전관리 탭 열기
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowVersionModal(false)}
+                className="flex-1 bg-slate-800 text-white font-black py-2.5 rounded-xl text-xs"
+              >
+                닫기
+              </button>
             </div>
           </div>
         </div>
