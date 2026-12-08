@@ -631,7 +631,7 @@ const mergeNightRecords = (localList, remoteList, deletedIds = []) => {
   const delSet = new Set(toArray(deletedIds));
   const map = new Map();
   const upsert = (raw) => {
-    if (!raw || !raw.id || raw.deleted || delSet.has(raw.id)) return;
+    if (!raw || !raw.id || raw.id === 'n1' || raw.deleted || delSet.has(raw.id)) return;
     const prev = map.get(raw.id);
     if (!prev) map.set(raw.id, raw);
     else {
@@ -656,7 +656,6 @@ const mergeNightRecords = (localList, remoteList, deletedIds = []) => {
     return dtB !== dtA ? dtB.localeCompare(dtA) : (Number(b.itemUpdatedAt) || 0) - (Number(a.itemUpdatedAt) || 0);
   });
 };
-
 const mergeEnvRecords = (localList, remoteList) => {
   const map = new Map();
   const upsert = (item) => {
