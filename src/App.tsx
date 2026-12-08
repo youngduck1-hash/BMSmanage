@@ -1306,6 +1306,7 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
   }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
 
   // DB 객체 누락 시 즉시 자동 재연결 헬퍼
+  // DB 객체 누락 시 즉시 자동 재연결 헬퍼
   const ensureFirebaseReady = () => {
     if (dbRef.current) {
       return { db: dbRef.current, auth: authRef.current };
@@ -1343,15 +1344,90 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
           explicitlyCleared: Array.isArray(payload) && payload.length === 0
         });
         setCloudErrorMsg('');
-        if (toastSuccess) showToast(`✅ ${toastSuccess}`); return true; } const reason = fbInitError \vert{}\vert{} 'DB 객체 초기화 실패'; setCloudErrorMsg(reason); if (toastSuccess) showToast(`⚠️ 클라우드 미연결: ${reason}`);
+        if (toastSuccess) showToast(`✅ ${toastSuccess}`);
+        return true;
+      }
+      const reason = fbInitError || 'DB 객체 초기화 실패';
+      setCloudErrorMsg(reason);
+      if (toastSuccess) showToast(`⚠️ 클라우드 미연결: ${reason}`);
       return false;
     } catch (e) {
       const errMsg = formatFirebaseError(e, '저장');
       setCloudErrorMsg(errMsg);
-      if (toastSuccess) showToast(`⚠️ 서버 전송 실패: ${e?.code \vert{}\vert{} '권한오류'}`); return false; } };  // 야간보안 개별 문서 저장 const saveSingleNightToCloud = async (rec) => { if (syncPaused) return { ok: false, reason: '연동 정지 상태' }; const clean = { id: String(rec.id \vert{}\vert{} generateId('night')), floor: String(rec.floor \vert{}\vert{} ''), brandName: String(rec.brandName \vert{}\vert{} ''), issue: String(rec.issue \vert{}\vert{} ''), resolution: String(rec.resolution \vert{}\vert{} ''), beforePhoto: String(rec.beforePhoto \vert{}\vert{} ''), afterPhoto: String(rec.afterPhoto \vert{}\vert{} ''), date: String(rec.date \vert{}\vert{} getTodayIso()), time: String(rec.time \vert{}\vert{} getCurrentTimeStr()), author: String(rec.author \vert{}\vert{} userName \vert{}\vert{} ''), branch: String(rec.branch \vert{}\vert{} branchName \vert{}\vert{} ''), itemUpdatedAt: Number(rec.itemUpdatedAt) \vert{}\vert{} Date.now(), deleted: false }; localRecentNightIdsRef.current.add(clean.id); setTimeout(() => localRecentNightIdsRef.current.delete(clean.id), 6000); try { const { db } = ensureFirebaseReady(); if (!db) { const reason = fbInitError \vert{}\vert{} 'DB 초기화 실패'; setCloudErrorMsg(reason); return { ok: false, reason }; } await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'night_records', clean.id), clean); setCloudErrorMsg(''); return { ok: true }; } catch (e) { const errMsg = formatFirebaseError(e, '보안저장'); setCloudErrorMsg(errMsg); return { ok: false, reason: e?.code \vert{}\vert{} errMsg }; } };  // [핵심] 내 폰(로컬)에 남아있는 미전송 자료를 서버로 일괄 업로드 const uploadAllLocalNightToCloud = async () => { if (syncPaused) return showToast('⏸️ 연동 정지를 해제한 후 올려주세요.'); const targets = nightRecords.filter((r) => r && r.id && r.id !== 'n1'); if (!targets.length) return showToast('업로드할 신규 점검 기록이 없습니다.'); let successCnt = 0; let lastErr = ''; for (const rec of targets) { const res = await saveSingleNightToCloud(rec); if (res.ok) successCnt++; else lastErr = res.reason; } if (successCnt > 0) { showToast(`☁️ 내 폰 자료 ${successCnt}건을 서버에 업로드했습니다!`);
+      if (toastSuccess) showToast(`⚠️ 서버 전송 실패: ${e?.code || '권한오류'}`);
+      return false;
+    }
+  };
+
+  // 야간보안 개별 문서 저장
+  const saveSingleNightToCloud = async (rec) => {
+    if (syncPaused) return { ok: false, reason: '연동 정지 상태' };
+    const clean = {
+      id: String(rec.id || generateId('night')),
+      floor: String(rec.floor || ''),
+      brandName: String(rec.brandName || ''),
+      issue: String(rec.issue || ''),
+      resolution: String(rec.resolution || ''),
+      beforePhoto: String(rec.beforePhoto || ''),
+      afterPhoto: String(rec.afterPhoto || ''),
+      date: String(rec.date || getTodayIso()),
+      time: String(rec.time || getCurrentTimeStr()),
+      author: String(rec.author || userName || ''),
+      branch: String(rec.branch || branchName || ''),
+      itemUpdatedAt: Number(rec.itemUpdatedAt) || Date.now(),
+      deleted: false
+    };
+    localRecentNightIdsRef.current.add(clean.id);
+    setTimeout(() => localRecentNightIdsRef.current.delete(clean.id), 6000);
+    try {
+      const { db } = ensureFirebaseReady();
+      if (!db) {
+        const reason = fbInitError || 'DB 초기화 실패';
+        setCloudErrorMsg(reason);
+        return { ok: false, reason };
+      }
+      await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'night_records', clean.id), clean);
+      setCloudErrorMsg('');
+      return { ok: true };
+    } catch (e) {
+      const errMsg = formatFirebaseError(e, '보안저장');
+      setCloudErrorMsg(errMsg);
+      return { ok: false, reason: e?.code || errMsg };
+    }
+  };
+
+  // [핵심] 내 폰(로컬)에 남아있는 미전송 자료를 서버로 일괄 업로드
+  const uploadAllLocalNightToCloud = async () => {
+    if (syncPaused) return showToast('⏸️ 연동 정지를 해제한 후 올려주세요.');
+    const targets = nightRecords.filter((r) => r && r.id && r.id !== 'n1');
+    if (!targets.length) return showToast('업로드할 신규 점검 기록이 없습니다.');
+    let successCnt = 0;
+    let lastErr = '';
+    for (const rec of targets) {
+      const res = await saveSingleNightToCloud(rec);
+      if (res.ok) successCnt++;
+      else lastErr = res.reason;
+    }
+    if (successCnt > 0) {
+      showToast(`☁️ 내 폰 자료 ${successCnt}건을 서버에 업로드했습니다!`);
       syncNightFromCloud(false);
     } else {
-      showToast(`⚠️ 서버 업로드 실패: ${lastErr}`); } };  // 야간보안 클라우드 수동 새로고침 const syncNightFromCloud = async (showFeedback = false) => { if (syncPaused) { if (showFeedback) showToast('⏸️ 현재 자동연동 정지 상태입니다.'); return; } try { const { db } = ensureFirebaseReady(); if (!db) { const reason = fbInitError \vert{}\vert{} 'DB 초기화 실패'; setCloudErrorMsg(reason); if (showFeedback) showToast(`⚠️ 연결 실패: ${reason}`);
+      showToast(`⚠️ 서버 업로드 실패: ${lastErr}`);
+    }
+  };
+
+  // 야간보안 클라우드 수동 새로고침
+  const syncNightFromCloud = async (showFeedback = false) => {
+    if (syncPaused) {
+      if (showFeedback) showToast('⏸️ 현재 자동연동 정지 상태입니다.');
+      return;
+    }
+    try {
+      const { db } = ensureFirebaseReady();
+      if (!db) {
+        const reason = fbInitError || 'DB 초기화 실패';
+        setCloudErrorMsg(reason);
+        if (showFeedback) showToast(`⚠️ 연결 실패: ${reason}`);
         return;
       }
       const snap = await getDocs(collection(db, 'artifacts', APP_ID, 'public', 'data', 'night_records'));
@@ -1374,20 +1450,27 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
         idbSetItem('night_data', { items: merged, deletedIds: deletedNightIdsRef.current, updatedAtMs: Date.now() });
         return merged;
       });
-      if (showFeedback) showToast(`✅ 서버 최신 점검기록 ${activeItems.length}건을 불러왔습니다!`); } catch (e) { const errMsg = formatFirebaseError(e, '새로고침'); setCloudErrorMsg(errMsg); if (showFeedback) showToast(`⚠️ 불러오기 실패: ${e?.code || '권한오류'}`);
+      if (showFeedback) showToast(`✅ 서버 최신 점검기록 ${activeItems.length}건을 불러왔습니다!`);
+    } catch (e) {
+      const errMsg = formatFirebaseError(e, '새로고침');
+      setCloudErrorMsg(errMsg);
+      if (showFeedback) showToast(`⚠️ 불러오기 실패: ${e?.code || '권한오류'}`);
     }
   };
+
   // 야간보안 삭제 동기화
   const deleteNightIdsFromCloud = async (ids) => {
     const targets = toArray(ids).filter(Boolean);
     if (!targets.length) return;
     deletedNightIdsRef.current = Array.from(new Set([...deletedNightIdsRef.current, ...targets]));
-    if (syncPaused || !isFirebaseReal || !dbRef.current) return;
+    if (syncPaused) return;
+    const { db } = ensureFirebaseReady();
+    if (!db) return;
     const nowMs = Date.now();
     await Promise.all(
       targets.map((id) =>
         setDoc(
-          doc(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'night_records', id),
+          doc(db, 'artifacts', APP_ID, 'public', 'data', 'night_records', id),
           { id, deleted: true, itemUpdatedAt: nowMs },
           { merge: true }
         ).catch(() => {})
