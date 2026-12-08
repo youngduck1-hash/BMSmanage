@@ -1477,11 +1477,11 @@ export default function App() {
               <label className="block text-xs font-black text-slate-700 mb-1">담당자 성명</label>
               <input type="text" value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="성명을 입력하세요" className="w-full border-2 border-slate-300 rounded-2xl px-4 py-2.5 text-base font-black text-slate-900 bg-slate-50 focus:outline-none focus:border-blue-600" />
             </div>
-            <div className={`rounded-2xl p-3 border-2 ${syncPaused ? 'bg-slate-100 border-slate-400' : isFirebaseReal && user ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-300'}`}>
+<div className={`rounded-2xl p-3 border-2 ${syncPaused ? 'bg-slate-100 border-slate-400' : isFirebaseReal && !cloudErrorMsg ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-300'}`}>
               <div className="flex items-center justify-between gap-2 font-black text-xs">
                 <div className="flex items-center gap-1.5 text-slate-900">
                   <CheckCircle className="w-4 h-4 shrink-0 text-emerald-600" />
-                  <span>{syncPaused ? '⏸️ 자동연동 정지(안전모드)' : isFirebaseReal && user ? 'Firebase: 실시간 연결됨' : '로컬모드 (IndexedDB 저장)'}</span>
+                  <span>{syncPaused ? '⏸️ 자동연동 정지(안전모드)' : isFirebaseReal && !cloudErrorMsg ? 'Firebase: 실시간 연결됨' : '클라우드 연결 확인 필요'}</span>
                 </div>
                 <button type="button" onClick={() => setShowFirebaseSetupModal(true)} className="inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 shadow-sm shrink-0">
                   <Settings className="w-3 h-3" />서버설정
@@ -1490,11 +1490,15 @@ export default function App() {
               <p className="text-[11px] font-bold mt-1.5 text-slate-700 leading-relaxed">
                 {syncPaused
                   ? '백그라운드 통신이 정지된 안전 상태입니다.'
-                  : isFirebaseReal && user
-                  ? `클라우드(${activeProjectId})와 연결되어 실시간 공유 중입니다.`
-                  : '현재 기기에 자동 저장됩니다. 다중 기기 실시간 공유는 [서버설정]에서 연결할 수 있습니다.'}
+                  : isFirebaseReal && !cloudErrorMsg
+                  ? `클라우드(${activeProjectId || 'bms-check-list'})와 연결되어 실시간 공유 중입니다.`
+                  : '아래 빨간색 오류 메시지를 확인하거나 [서버설정]을 점검해주세요.'}
               </p>
-              {cloudErrorMsg && <div className="mt-1 text-[10px] font-bold text-red-600">{cloudErrorMsg}</div>}
+              {(cloudErrorMsg || fbInitError) && (
+                <div className="mt-1 text-[10px] font-bold text-red-600 break-all">
+                  {cloudErrorMsg || fbInitError}
+                </div>
+              )}
               <div className="mt-2 flex gap-1.5">
                 <button
                   type="button"
