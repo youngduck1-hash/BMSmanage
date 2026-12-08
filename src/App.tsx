@@ -1342,28 +1342,80 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
     return () => unsub();
   }, [fbRuntimeKey, isFirebaseReal, syncPaused]);
 
-  // 야간보안 실시간 구독 (!user 강제 차단 해제 → 모든 기기 즉시 동기화)
+  const getActiveConfig = () => activeFirebaseConfig || initialFirebaseConfig || CUSTOM_FIREBASE_CONFIG;
+
+  // 야간보안 실시간 구독 (SDK 우선, 미등록 시 Firestore REST 5초 자동 동기화)
   useEffect(() => {
-    if (syncPaused || !isFirebaseReal || !dbRef.current) return;
-    const nightColRef = collection(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'night_records');
-    const unsub = onSnapshot(
-      nightColRef,
-      (snap) => {
+    if (syncPaused || !isFirebaseReal) return;
+
+    if (dbRef.current) {
+      const nightColRef = collection(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'night_records');
+      const unsub = onSnapshot(
+        nightColRef,
+        (snap) => {
+          const activeItems = [];
+          const deletedIds = [];
+          let hasRemoteUpdate = false;
+          snap.forEach((docSnap) => {
+            const d = docSnap.data();
+            if (!d) return;
+            const id = d.id || docSnap.id;
+            if (d.deleted) deletedIds.push(id);
+            else activeItems.push({ ...d, id });
+          });
+          snap.docChanges().forEach((ch) => {
+            if (ch.type === 'added' || ch.type === 'modified') {
+              const d = ch.doc.data() || {};
+              const id = d.id || ch.doc.id;
+              if (!d.deleted && !localRecentNightIdsRef.current.has(id)) hasRemoteUpdate = true;
+            }
+          });
+          if (deletedIds.length) {
+            deletedNightIdsRef.current = Array.from(new Set([...deletedNightIdsRef.current, ...deletedIds]));
+          }
+          setNightCloudCount(activeItems.length);
+          setCloudErrorMsg('');
+          setNightRecords((prev) => {
+            const merged = mergeNightRecords(prev, activeItems, deletedNightIdsRef.current);
+            idbSetItem('night_data', { items: merged, deletedIds: deletedNightIdsRef.current, updatedAtMs: Date.now() });
+            return merged;
+          });
+          if (isCloudLoadedRef.current && hasRemoteUpdate) {
+            showToast('🔔 다른 기기의 야간보안 점검 기록이 실시간 반영되었습니다!');
+          }
+        },
+        (err) => setCloudErrorMsg(formatFirebaseError(err, '보안구독'))
+      );
+      return () => unsub();
+    }
+
+    // REST 자동 실시간 동기화 모드
+    let active = true;
+    const seenMap = new Map();
+    let firstLoad = true;
+    const pollNight = async () => {
+      try {
+        const cfg = getActiveConfig();
+        if (!isValidFirebaseConfig(cfg)) return;
+        const docs = await restListCollection(cfg, `artifacts/${APP_ID}/public/data/night_records`);
+        if (!active) return;
         const activeItems = [];
         const deletedIds = [];
         let hasRemoteUpdate = false;
-        snap.forEach((docSnap) => {
-          const d = docSnap.data();
-          if (!d) return;
-          const id = d.id || docSnap.id;
-          if (d.deleted) deletedIds.push(id);
-          else activeItems.push({ ...d, id });
-        });
-        snap.docChanges().forEach((ch) => {
-          if (ch.type === 'added' || ch.type === 'modified') {
-            const d = ch.doc.data() || {};
-            const id = d.id || ch.doc.id;
-            if (!d.deleted && !localRecentNightIdsRef.current.has(id)) hasRemoteUpdate = true;
+        docs.forEach((d) => {
+          const id = d.id || d._docId;
+          if (!id) return;
+          if (d.deleted) {
+            deletedIds.push(id);
+          } else {
+            const cleanItem = { ...d, id };
+            delete cleanItem._docId;
+            activeItems.push(cleanItem);
+            const ts = Number(d.itemUpdatedAt) || 0;
+            if (!firstLoad && seenMap.get(id) !== ts && !localRecentNightIdsRef.current.has(id)) {
+              hasRemoteUpdate = true;
+            }
+            seenMap.set(id, ts);
           }
         });
         if (deletedIds.length) {
@@ -1376,76 +1428,105 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
           idbSetItem('night_data', { items: merged, deletedIds: deletedNightIdsRef.current, updatedAtMs: Date.now() });
           return merged;
         });
-        if (isCloudLoadedRef.current && hasRemoteUpdate) {
+        if (hasRemoteUpdate) {
           showToast('🔔 다른 기기의 야간보안 점검 기록이 실시간 반영되었습니다!');
         }
-      },
-      (err) => setCloudErrorMsg(formatFirebaseError(err, '보안구독'))
-    );
-    return () => unsub();
-  }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
-
-  // 공용 데이터 구독 (!user 강제 차단 해제)
-  useEffect(() => {
-    if (syncPaused || !isFirebaseReal || !dbRef.current) return;
-    const colRef = collection(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'bms_cloud_store');
-    const unsub = onSnapshot(
-      colRef,
-      (snap) => {
-        snap.docChanges().forEach((ch) => {
-          if (ch.type !== 'added' && ch.type !== 'modified') return;
-          const id = ch.doc.id;
-          const data = ch.doc.data() || {};
-          const items = safeParseJson(data.payloadJson);
-          if (!Array.isArray(items)) return;
-
-          if (id === 'parking_registered_cars') {
-            const ts = Number(data.updatedAtMs) || 0;
-            if ((items.length > 0 || data.explicitlyCleared) && ts >= lastParkingTsRef.current) {
-              lastParkingTsRef.current = ts;
-              const sorted = sortParkingCars(items);
-              setParkingCars(sorted);
-              idbSetItem('parking_registered_cars', { items: sorted, updatedAtMs: ts });
-            }
-          } else if (id === 'parking_violations') {
-            setViolations(items);
-            idbSetItem('parking_violations', items);
-          } else if (id === 'workreq_data') {
-            setWorkReqList(items);
-            idbSetItem('workreq_data', items);
-          } else if (id === 'env_data') {
-            setEnvRecords((prev) => {
-              const merged = mergeEnvRecords(prev, items);
-              idbSetItem('env_data', merged);
-              return merged;
-            });
-          } else if (id === 'utility_data') {
-            setUtilityRows(items);
-            idbSetItem('utility_data', items);
-          }
-        });
+        firstLoad = false;
         isCloudLoadedRef.current = true;
-      },
-      (err) => setCloudErrorMsg(formatFirebaseError(err, '공용구독'))
-    );
-    return () => unsub();
+      } catch (err) {
+        if (active) setCloudErrorMsg(formatFirebaseError(err, '보안구독'));
+      }
+    };
+    pollNight();
+    const timer = setInterval(pollNight, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
 
-  // DB 객체 누락 시 즉시 자동 재연결 헬퍼
-  // DB 객체 누락 시 즉시 자동 재연결 헬퍼
-  const ensureFirebaseReady = () => {
+  // 공용 데이터 구독 (SDK 우선, 미등록 시 Firestore REST 8초 자동 동기화)
+  useEffect(() => {
+    if (syncPaused || !isFirebaseReal) return;
+
+    const applyStoreDoc = (id, data) => {
+      const items = safeParseJson(data?.payloadJson);
+      if (!Array.isArray(items)) return;
+      if (id === 'parking_registered_cars') {
+        const ts = Number(data.updatedAtMs) || 0;
+        if ((items.length > 0 || data.explicitlyCleared) && ts >= lastParkingTsRef.current) {
+          lastParkingTsRef.current = ts;
+          const sorted = sortParkingCars(items);
+          setParkingCars(sorted);
+          idbSetItem('parking_registered_cars', { items: sorted, updatedAtMs: ts });
+        }
+      } else if (id === 'parking_violations') {
+        setViolations(items);
+        idbSetItem('parking_violations', items);
+      } else if (id === 'workreq_data') {
+        setWorkReqList(items);
+        idbSetItem('workreq_data', items);
+      } else if (id === 'env_data') {
+        setEnvRecords((prev) => {
+          const merged = mergeEnvRecords(prev, items);
+          idbSetItem('env_data', merged);
+          return merged;
+        });
+      } else if (id === 'utility_data') {
+        setUtilityRows(items);
+        idbSetItem('utility_data', items);
+      }
+    };
+
     if (dbRef.current) {
-      return { db: dbRef.current, auth: authRef.current };
+      const colRef = collection(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'bms_cloud_store');
+      const unsub = onSnapshot(
+        colRef,
+        (snap) => {
+          snap.docChanges().forEach((ch) => {
+            if (ch.type !== 'added' && ch.type !== 'modified') return;
+            applyStoreDoc(ch.doc.id, ch.doc.data() || {});
+          });
+          isCloudLoadedRef.current = true;
+        },
+        (err) => setCloudErrorMsg(formatFirebaseError(err, '공용구독'))
+      );
+      return () => unsub();
     }
-    const cfg = initialFirebaseConfig || CUSTOM_FIREBASE_CONFIG;
-    const { auth, db } = initFirebaseServices(cfg);
-    if (db) {
-      dbRef.current = db;
-      authRef.current = auth;
-      setIsFirebaseReal(true);
-      setActiveProjectId(cfg.projectId);
+
+    // REST 자동 실시간 동기화 모드
+    let active = true;
+    const pollStore = async () => {
+      try {
+        const cfg = getActiveConfig();
+        if (!isValidFirebaseConfig(cfg)) return;
+        const docs = await restListCollection(cfg, `artifacts/${APP_ID}/public/data/bms_cloud_store`);
+        if (!active) return;
+        docs.forEach((d) => applyStoreDoc(d._docId, d));
+        isCloudLoadedRef.current = true;
+      } catch (err) {
+        if (active) setCloudErrorMsg(formatFirebaseError(err, '공용구독'));
+      }
+    };
+    pollStore();
+    const timer = setInterval(pollStore, 8000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
+
+  // DB 연결 확인 헬퍼 (SDK 미지원 시 REST 설정 반환)
+  const ensureFirebaseReady = () => {
+    const cfg = getActiveConfig();
+    if (!dbRef.current && isValidFirebaseConfig(cfg)) {
+      const { auth, db } = initFirebaseServices(cfg);
+      if (db) {
+        dbRef.current = db;
+        authRef.current = auth;
+      }
     }
-    return { db, auth };
+    return { db: dbRef.current, auth: authRef.current, cfg };
   };
 
   // 공용 저장 헬퍼
@@ -1462,21 +1543,23 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
         if (toastSuccess) showToast('⏸️ 연동 정지 상태 — 로컬에만 저장되었습니다.');
         return false;
       }
-      const { db } = ensureFirebaseReady();
+      const { db, cfg } = ensureFirebaseReady();
+      const docBody = {
+        payloadJson: JSON.stringify(payload),
+        updatedAtMs: nowMs,
+        explicitlyCleared: Array.isArray(payload) && payload.length === 0
+      };
       if (db) {
-        await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'bms_cloud_store', docId), {
-          payloadJson: JSON.stringify(payload),
-          updatedAtMs: nowMs,
-          explicitlyCleared: Array.isArray(payload) && payload.length === 0
-        });
-        setCloudErrorMsg('');
-        if (toastSuccess) showToast(`✅ ${toastSuccess}`);
-        return true;
+        await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'bms_cloud_store', docId), docBody);
+      } else if (isValidFirebaseConfig(cfg)) {
+        await restSetDocument(cfg, `artifacts/${APP_ID}/public/data/bms_cloud_store`, docId, docBody);
+      } else {
+        if (toastSuccess) showToast('⚠️ Firebase 설정값이 없어 로컬에만 저장됨');
+        return false;
       }
-      const reason = fbInitError || 'DB 객체 초기화 실패';
-      setCloudErrorMsg(reason);
-      if (toastSuccess) showToast(`⚠️ 클라우드 미연결: ${reason}`);
-      return false;
+      setCloudErrorMsg('');
+      if (toastSuccess) showToast(`✅ ${toastSuccess}`);
+      return true;
     } catch (e) {
       const errMsg = formatFirebaseError(e, '저장');
       setCloudErrorMsg(errMsg);
@@ -1506,13 +1589,14 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
     localRecentNightIdsRef.current.add(clean.id);
     setTimeout(() => localRecentNightIdsRef.current.delete(clean.id), 6000);
     try {
-      const { db } = ensureFirebaseReady();
-      if (!db) {
-        const reason = fbInitError || 'DB 초기화 실패';
-        setCloudErrorMsg(reason);
-        return { ok: false, reason };
+      const { db, cfg } = ensureFirebaseReady();
+      if (db) {
+        await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'night_records', clean.id), clean);
+      } else if (isValidFirebaseConfig(cfg)) {
+        await restSetDocument(cfg, `artifacts/${APP_ID}/public/data/night_records`, clean.id, clean);
+      } else {
+        return { ok: false, reason: 'Firebase 설정 없음' };
       }
-      await setDoc(doc(db, 'artifacts', APP_ID, 'public', 'data', 'night_records', clean.id), clean);
       setCloudErrorMsg('');
       return { ok: true };
     } catch (e) {
@@ -1522,7 +1606,7 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
     }
   };
 
-  // [핵심] 내 폰(로컬)에 남아있는 미전송 자료를 서버로 일괄 업로드
+  // 내 폰(로컬)에 남아있는 미전송 자료를 서버로 일괄 업로드
   const uploadAllLocalNightToCloud = async () => {
     if (syncPaused) return showToast('⏸️ 연동 정지를 해제한 후 올려주세요.');
     const targets = nightRecords.filter((r) => r && r.id && r.id !== 'n1');
@@ -1549,23 +1633,36 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
       return;
     }
     try {
-      const { db } = ensureFirebaseReady();
-      if (!db) {
-        const reason = fbInitError || 'DB 초기화 실패';
-        setCloudErrorMsg(reason);
-        if (showFeedback) showToast(`⚠️ 연결 실패: ${reason}`);
-        return;
-      }
-      const snap = await getDocs(collection(db, 'artifacts', APP_ID, 'public', 'data', 'night_records'));
+      const { db, cfg } = ensureFirebaseReady();
       const activeItems = [];
       const deletedIds = [];
-      snap.forEach((docSnap) => {
-        const d = docSnap.data();
-        if (!d) return;
-        const id = d.id || docSnap.id;
-        if (d.deleted) deletedIds.push(id);
-        else activeItems.push({ ...d, id });
-      });
+
+      if (db) {
+        const snap = await getDocs(collection(db, 'artifacts', APP_ID, 'public', 'data', 'night_records'));
+        snap.forEach((docSnap) => {
+          const d = docSnap.data();
+          if (!d) return;
+          const id = d.id || docSnap.id;
+          if (d.deleted) deletedIds.push(id);
+          else activeItems.push({ ...d, id });
+        });
+      } else if (isValidFirebaseConfig(cfg)) {
+        const docs = await restListCollection(cfg, `artifacts/${APP_ID}/public/data/night_records`);
+        docs.forEach((d) => {
+          const id = d.id || d._docId;
+          if (!id) return;
+          if (d.deleted) deletedIds.push(id);
+          else {
+            const cleanItem = { ...d, id };
+            delete cleanItem._docId;
+            activeItems.push(cleanItem);
+          }
+        });
+      } else {
+        if (showFeedback) showToast('⚠️ Firebase 설정값이 없습니다.');
+        return;
+      }
+
       if (deletedIds.length) {
         deletedNightIdsRef.current = Array.from(new Set([...deletedNightIdsRef.current, ...deletedIds]));
       }
@@ -1590,17 +1687,28 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
     if (!targets.length) return;
     deletedNightIdsRef.current = Array.from(new Set([...deletedNightIdsRef.current, ...targets]));
     if (syncPaused) return;
-    const { db } = ensureFirebaseReady();
-    if (!db) return;
+    const { db, cfg } = ensureFirebaseReady();
     const nowMs = Date.now();
     await Promise.all(
-      targets.map((id) =>
-        setDoc(
-          doc(db, 'artifacts', APP_ID, 'public', 'data', 'night_records', id),
-          { id, deleted: true, itemUpdatedAt: nowMs },
-          { merge: true }
-        ).catch(() => {})
-      )
+      targets.map((id) => {
+        if (db) {
+          return setDoc(
+            doc(db, 'artifacts', APP_ID, 'public', 'data', 'night_records', id),
+            { id, deleted: true, itemUpdatedAt: nowMs },
+            { merge: true }
+          ).catch(() => {});
+        }
+        if (isValidFirebaseConfig(cfg)) {
+          return restSetDocument(
+            cfg,
+            `artifacts/${APP_ID}/public/data/night_records`,
+            id,
+            { id, deleted: true, itemUpdatedAt: nowMs },
+            ['id', 'deleted', 'itemUpdatedAt']
+          ).catch(() => {});
+        }
+        return Promise.resolve();
+      })
     );
   };
 
