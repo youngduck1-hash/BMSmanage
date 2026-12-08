@@ -1151,11 +1151,16 @@ function PageShell({ deviceMode = 'mobile', children }) {
 export default function App() {
   const getInitialPage = () => {
     try {
-      if (typeof window !== 'undefined' && (window.location.href || '').includes('workreq')) return 14;
+      if (typeof window !== 'undefined') {
+        const href = window.location.href || '';
+        if (href.includes('workreq')) return 14;
+        const params = new URLSearchParams(window.location.search);
+        const targetPage = Number(params.get('page'));
+        if (targetPage >= 1 && targetPage <= 21) return targetPage;
+      }
     } catch (e) {}
     return 1;
   };
-
   // 스튜디오 상태
   const [studioTab, setStudioTab] = useState('preview'); // 'preview' | 'code' | 'export' | 'history'
   const [fullscreenApp, setFullscreenApp] = useState(false);
