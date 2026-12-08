@@ -1,7 +1,9 @@
 // @ts-nocheck
-// Facilities Management Studio & App (v11.2.1)
+// Facilities Management Studio & App (v11.2.2)
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { initializeApp, getApps, getApp } from 'firebase/app';
+import 'firebase/auth';
+import 'firebase/firestore';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
 import {
   getFirestore,
@@ -153,15 +155,24 @@ const initFirebaseServices = (cfg) => {
     return { app: null, auth: null, db: null };
   }
   try {
-    const existing = getApps().find((a) => a.name === 'bms-check-list-main');
-    const app = existing || initializeApp(cfg, 'bms-check-list-main');
-    const auth = getAuth(app);
+    const app = getApps().length > 0 ? getApp() : initializeApp(cfg);
+
+    // Firestore를 먼저 독립 초기화 (Auth 오류가 나도 DB 연결은 정상 유지)
     let db = null;
     try {
       db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
     } catch (fsErr) {
       db = getFirestore(app);
     }
+
+    // Auth는 별도 try로 감싸서 미등록 환경에서도 앱이 멈추지 않도록 처리
+    let auth = null;
+    try {
+      auth = getAuth(app);
+    } catch (authErr) {
+      auth = null;
+    }
+
     fbApp = app;
     fbAuth = auth;
     fbDb = db;
