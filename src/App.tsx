@@ -1,10 +1,184 @@
-GitHub(youngduck1-hash/BMSmanage)의 src/App.tsx에서 '⚠️ 클라우드 미연결 상태입니다.' 오류가 발생하는 문제를 아래 조건으로 수정해줘.
+// @ts-nocheck
+// Facilities Management Studio & App (v11.2.1)
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import {
+  getFirestore,
+  initializeFirestore,
+  doc,
+  setDoc,
+  getDocs,
+  onSnapshot,
+  collection
+} from 'firebase/firestore';
+import {
+  Save,
+  CheckCircle,
+  RefreshCw,
+  History,
+  Settings,
+  Copy,
+  ZoomIn,
+  ZoomOut,
+  Crosshair,
+  X,
+  PauseCircle,
+  PlayCircle,
+  Wrench,
+  Code,
+  Eye,
+  Download,
+  Upload,
+  GitBranch,
+  RotateCcw,
+  Trash2,
+  FileCode,
+  FileText,
+  Smartphone,
+  Tablet,
+  Monitor,
+  Maximize2,
+  Minimize2,
+  Plus,
+  Search,
+  AlertTriangle,
+  ArrowLeftRight,
+  Printer,
+  Share2
+} from 'lucide-react';
 
-1. 전체 코드를 다시 출력하지 말고, 수정이 필요한 코드 블록만 줄 위치와 함께 출력해줘.
-2. Firebase 초기화 시 getApps()로 기존 앱 여부를 먼저 확인해 중복 초기화(app/duplicate-app) 오류를 방지하고, 모바일 5G/Safari에서도 안정적으로 연결되도록 experimentalAutoDetectLongPolling 옵션을 적용해줘.
-3. dbRef.current가 비어 있을 때 저장·조회·새로고침 함수(saveStoreDoc, saveSingleNightToCloud, syncNightFromCloud) 실행 직전에 자동으로 Firebase 재연결을 시도하는 ensureFirebaseReady() 함수를 추가해줘.
-4. 연결이 실패할 경우 막연한 '클라우드 미연결 상태입니다.' 대신 정확한 Firebase 초기화/권한 에러 코드를 화면에 표시해줘.
+// ============================================================================
+// 1. Firebase 초기화 및 안전한 환경 설정
+// ============================================================================
+const CUSTOM_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCjbAJhw4993qGYTxI-Y77EAK9ddU2DKTM",
+  authDomain: "bms-check-list.firebaseapp.com",
+  databaseURL: "https://bms-check-list-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "bms-check-list",
+  storageBucket: "bms-check-list.firebasestorage.app",
+  messagingSenderId: "321867643048",
+  appId: "1:321867643048:web:0095eb2af2d2c9d8ffaa9d",
+  measurementId: "G-7MFRBZ4NKB"
+};
 
+const isValidFirebaseConfig = (cfg) =>
+  Boolean(
+    cfg &&
+      typeof cfg === 'object' &&
+      cfg.apiKey &&
+      cfg.apiKey !== 'demo-key' &&
+      cfg.projectId &&
+      cfg.projectId !== 'demo-project'
+  );
+
+const safeParseJson = (raw) => {
+  try {
+    if (!raw) return null;
+    if (typeof raw === 'string') return JSON.parse(raw);
+    return raw;
+  } catch (e) {
+    return null;
+  }
+};
+
+const encodeUtf8Base64 = (str) => {
+  try {
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    bytes.forEach((b) => {
+      binary += String.fromCharCode(b);
+    });
+    return window.btoa(binary);
+  } catch (e) {
+    return '';
+  }
+};
+
+const decodeUtf8Base64 = (b64) => {
+  try {
+    const binary = window.atob(b64);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  } catch (e) {
+    return '';
+  }
+};
+
+const parseUrlFirebaseConfig = () => {
+  try {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const encoded = params.get('fb');
+    if (!encoded) return null;
+    const parsed = safeParseJson(decodeUtf8Base64(encoded));
+    return isValidFirebaseConfig(parsed) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+const globalScope = typeof window !== 'undefined' ? window : {};
+const rawEnvAppId = 'bms-incheon-app';
+const urlFirebaseConfig = parseUrlFirebaseConfig();
+
+const initialFirebaseConfig = isValidFirebaseConfig(CUSTOM_FIREBASE_CONFIG)
+  ? CUSTOM_FIREBASE_CONFIG
+  : isValidFirebaseConfig(urlFirebaseConfig)
+  ? urlFirebaseConfig
+  : null;
+
+const formatFirebaseError = (err, context = '') => {
+  const code = String(err?.code || '');
+  const msg = String(err?.message || err || '');
+  let hint = '';
+  if (code.includes('permission-denied')) {
+    hint = ' → Firebase 콘솔 > Firestore 규칙(Rules)에서 읽기/쓰기 허용 후 [게시]를 눌러주세요.';
+  } else if (code.includes('unauthorized-domain')) {
+    hint = ' → Authentication > 승인된 도메인에 bms-manage.vercel.app을 추가하세요.';
+  } else if (code.includes('operation-not-allowed')) {
+    hint = ' → Authentication > 익명(Anonymous) 로그인을 사용 설정하세요.';
+  }
+  return `${context ? `[${context}] ` : ''}${code ? `[${code}] ` : ''}${msg}${hint}`;
+};
+
+let fbApp = null;
+let fbAuth = null;
+let fbDb = null;
+let fbInitError = '';
+
+const initFirebaseServices = (cfg) => {
+  if (!isValidFirebaseConfig(cfg)) {
+    fbInitError = '유효한 Firebase 설정값이 없습니다.';
+    return { app: null, auth: null, db: null };
+  }
+  try {
+    const existing = getApps().find((a) => a.name === 'bms-check-list-main');
+    const app = existing || initializeApp(cfg, 'bms-check-list-main');
+    const auth = getAuth(app);
+    let db = null;
+    try {
+      db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+    } catch (fsErr) {
+      db = getFirestore(app);
+    }
+    fbApp = app;
+    fbAuth = auth;
+    fbDb = db;
+    fbInitError = '';
+    return { app, auth, db };
+  } catch (e) {
+    fbInitError = formatFirebaseError(e, '초기화오류');
+    return { app: null, auth: null, db: null };
+  }
+};
+
+if (isValidFirebaseConfig(initialFirebaseConfig)) {
+  initFirebaseServices(initialFirebaseConfig);
+}
+
+const APP_ID = rawEnvAppId;
+const WORKREQ_DIRECT_URL = 'https://bms-manage.vercel.app/?form=workreq#workreq';
 // ============================================================================
 // 2. IndexedDB 로컬 저장소 (운영 데이터 + 버전 히스토리 영구 보관)
 // ============================================================================
