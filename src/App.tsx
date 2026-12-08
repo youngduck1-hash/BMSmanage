@@ -1996,16 +1996,29 @@ const builtInVers = createInitialVersionHistory();
     { step: '5', label: '수도광열비(월)', p: 21 }
   ];
 
+  const openVersionHistoryModal = async () => {
+    setShowVersionModal(true);
+    if (hasNewUpdate) {
+      setHasNewUpdate(false);
+      await idbSetItem('last_seen_app_version', CURRENT_APP_VERSION);
+    }
+  };
+
   // 앱 하단 공통 바
   const renderFooterBar = () => (
     <div className="mt-3 flex items-center justify-center gap-2">
       <button
         type="button"
-        onClick={() => setShowVersionModal(true)}
-        className="inline-flex items-center gap-1 bg-slate-800 text-yellow-300 font-black text-[11px] px-3 py-1.5 rounded-full shadow"
+        onClick={openVersionHistoryModal}
+        className="relative inline-flex items-center gap-1 bg-slate-800 text-yellow-300 font-black text-[11px] px-3 py-1.5 rounded-full shadow"
       >
         <History className="w-3 h-3" />
         <span>버전 ({APP_VERSION})</span>
+        {hasNewUpdate && (
+          <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[9px] font-black animate-pulse">
+            NEW
+          </span>
+        )}
       </button>
       <button
         type="button"
@@ -2017,7 +2030,6 @@ const builtInVers = createInitialVersionHistory();
       </button>
     </div>
   );
-
   // ============================================================================
   // 8. 시설관리 앱 내부 페이지 렌더러 (1P ~ 21P 전 페이지 완성)
   // ============================================================================
