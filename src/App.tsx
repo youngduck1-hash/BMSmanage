@@ -113,29 +113,27 @@ const parseUrlFirebaseConfig = () => {
 
 const globalScope = typeof window !== 'undefined' ? window : {};
 const rawEnvAppId = 'bms-incheon-app';
-
 const urlFirebaseConfig = parseUrlFirebaseConfig();
 
-// 1순위: 코드에 직접 입력된 CUSTOM_FIREBASE_CONFIG (bms-check-list)
+// 1순위: 코드에 입력된 CUSTOM_FIREBASE_CONFIG (bms-check-list)
 const initialFirebaseConfig = isValidFirebaseConfig(CUSTOM_FIREBASE_CONFIG)
   ? CUSTOM_FIREBASE_CONFIG
   : isValidFirebaseConfig(urlFirebaseConfig)
   ? urlFirebaseConfig
   : null;
 
-const formatFirebaseError = (err) => {
+const formatFirebaseError = (err, context = '') => {
   const code = String(err?.code || '');
   const msg = String(err?.message || err || '');
+  let hint = '';
   if (code.includes('permission-denied')) {
-    return `[${code}] Firestore 보안 규칙에서 읽기/쓰기 권한이 차단되었습니다.`;
+    hint = ' → Firebase 콘솔 > Firestore 규칙(Rules)에서 읽기/쓰기 허용 후 [게시]를 눌러주세요.';
+  } else if (code.includes('unauthorized-domain')) {
+    hint = ' → Authentication > 승인된 도메인에 현재 주소를 추가하거나 Firestore 공개 규칙을 사용하세요.';
+  } else if (code.includes('operation-not-allowed')) {
+    hint = ' → Authentication > 익명(Anonymous) 로그인을 사용 설정하세요.';
   }
-  if (code.includes('unauthorized-domain')) {
-    return `[${code}] Firebase Authentication > 승인된 도메인에 현재 주소를 추가해주세요.`;
-  }
-  if (code.includes('operation-not-allowed')) {
-    return `[${code}] Firebase Authentication > 익명(Anonymous) 로그인을 활성화해주세요.`;
-  }
-  return code ? `[${code}] ${msg}` : msg;
+  return `${context ? `[${context}] ` : ''}${code ? `[${code}] ` : ''}${msg}${hint}`;
 };
 
 let fbApp = null;
