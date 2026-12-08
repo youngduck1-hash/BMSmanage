@@ -1196,13 +1196,107 @@ export default function App() {
   const [restoreWithData, setRestoreWithData] = useState(true);
   const [deleteVerTarget, setDeleteVerTarget] = useState(null);
 
-  // 시설관리 앱 상태
+// 시설관리 앱 상태 (각자 모바일 기기에 로그인 정보·이력 독립 저장)
+  const LOCAL_PROFILE_KEY = 'bms_device_user_profile_v1';
+  const LOCAL_LOGIN_LOG_KEY = 'bms_device_login_history_v1';
+
+  const readLocalJson = (key, fallback) => {
+    try {
+      if (typeof window === 'undefined') return fallback;
+      const raw = window.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  };
+
   const [page, setPage] = useState(getInitialPage);
-  const [branchName, setBranchName] = useState('인천점');
-  const [userName, setUserName] = useState('김영덕');
+  const [branchName, setBranchName] = useState(() => {
+    const saved = readLocalJson(LOCAL_PROFILE_KEY, null);
+    return saved?.branchName || '인천점';
+  });
+  const [userName, setUserName] = useState(() => {
+    const saved = readLocalJson(LOCAL_PROFILE_KEY, null);
+    return saved?.userName || '김영덕';
+  });
+  const [myLoginHistory, setMyLoginHistory] = useState(() => {
+    const saved = readLocalJson(LOCAL_LOGIN_LOG_KEY, []);
+    return Array.isArray(saved) ? saved : [];
+  });
   const [selectedMenu, setSelectedMenu] = useState(1);
   const [syncPaused, setSyncPaused] = useState(false);
   const [showStepInspector, setShowStepInspector] = useState(false);
+
+  // 현재 페이지 기억 (PDF/인쇄 창에서 '← 이전으로' 복귀 시 사용)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.__bmsCurrentPage = page;
+    }
+  }, [page]);
+
+  // 지점명·성명 변경 시 현재 모바일 기기에 즉시 자동 보관
+  useEffect(() => {
+    const profile = { branchName, userName, updatedAt: getNowDateTimeStr() };
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(LOCAL_PROFILE_KEY, JSON.stringify(profile));
+      }
+    } catch (e) {}
+    idbSetItem(LOCAL_PROFILE_KEY, profile);
+  }, [branchName, userName]);
+
+  // IndexedDB 백업에서 개인 로그인 기록 복원 (localStorage 초기화된 경우 대비)
+  useEffect(() => {
+    let active = true;
+    Promise.all([idbGetItem(LOCAL_PROFILE_KEY), idbGetItem(LOCAL_LOGIN_LOG_KEY)]).then(
+      ([savedProfile, savedLogs]) => {
+        if (!active) return;
+        const lsProfile = readLocalJson(LOCAL_PROFILE_KEY, null);
+        if (!lsProfile && savedProfile) {
+          if (savedProfile.branchName) setBranchName(savedProfile.branchName);
+          if (savedProfile.userName) setUserName(savedProfile.userName);
+        }
+        const lsLogs = readLocalJson(LOCAL_LOGIN_LOG_KEY, []);
+        if ((!Array.isArray(lsLogs) || !lsLogs.length) && Array.isArray(savedLogs) && savedLogs.length) {
+          setMyLoginHistory(savedLogs);
+        }
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // 로그인 버튼 클릭 시 본인 모바일에 로그인 기록 저장 후 홈화면 이동
+  const handleLoginEnter = async () => {
+    const bName = branchName.trim() || '인천점';
+    const uName = userName.trim();
+    if (!uName) {
+      showToast('담당자 성명을 입력해주세요.');
+      return;
+    }
+    const entry = {
+      id: generateId('login'),
+      branchName: bName,
+      userName: uName,
+      loginAt: getNowDateTimeStr()
+    };
+    const nextLogs = [entry, ...myLoginHistory].slice(0, 10);
+    setBranchName(bName);
+    setUserName(uName);
+    setMyLoginHistory(nextLogs);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(LOCAL_PROFILE_KEY, JSON.stringify({ branchName: bName, userName: uName }));
+        window.localStorage.setItem(LOCAL_LOGIN_LOG_KEY, JSON.stringify(nextLogs));
+      }
+    } catch (e) {}
+    await Promise.all([
+      idbSetItem(LOCAL_PROFILE_KEY, { branchName: bName, userName: uName }),
+      idbSetItem(LOCAL_LOGIN_LOG_KEY, nextLogs)
+    ]);
+    setPage(2);
+  };
 
   const dbRef = useRef(fbDb);
   const authRef = useRef(fbAuth);
