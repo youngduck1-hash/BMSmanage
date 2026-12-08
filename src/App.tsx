@@ -323,6 +323,11 @@ const DEFAULT_NIGHT_RECORD = {
 };
 
 const NIGHT_FLOORS = ['11F', '10F', '9F', '8F', '7F', '6F', '5F', '4F', '3F', '2F', '1F', 'B1', 'B2', 'B3', 'B4'];
+const ENV_FLOORS = [
+  '옥상',
+  '12F', '11F', '10F', '9F', '8F', '7F', '6F', '5F', '4F', '3F', '2F', '1F',
+  'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7'
+];
 const NIGHT_PRESETS = [
   { issue: '미소등', resolution: '소등조치' },
   { issue: '밸브열림', resolution: '잠금조치' },
@@ -460,9 +465,6 @@ const mergeNightRecords = (localList, remoteList, deletedIds = []) => {
   };
   toArray(localList).forEach(upsert);
   toArray(remoteList).forEach(upsert);
-  if (!delSet.has(DEFAULT_NIGHT_RECORD.id) && !map.has(DEFAULT_NIGHT_RECORD.id)) {
-    map.set(DEFAULT_NIGHT_RECORD.id, DEFAULT_NIGHT_RECORD);
-  }
   return Array.from(map.values()).sort((a, b) => {
     const dtA = `${a.date || ''} ${a.time || ''}`;
     const dtB = `${b.date || ''} ${b.time || ''}`;
