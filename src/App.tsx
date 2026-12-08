@@ -1991,6 +1991,33 @@ export default function App() {
       );
     }
 
+     // --- PAGE 11: 야간보안 점검 등록 ---
+    if (page === 11) {
+      const floorCount = nightRecords.filter((r) => r.floor === nightFloor).length;
+      const handleRegisterNight = async () => {
+        if (isPhotoProcessing || isSavingNight) return;
+        setIsSavingNight(true);
+        const nowMs = Date.now();
+        const newRec = {
+          id: `night_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+          floor: nightFloor,
+          brandName: nightForm.brandName.trim() || `${nightFloor} 점검구역`,
+          issue: nightForm.issue.trim() || '미소등',
+          resolution: nightForm.resolution.trim() || '소등조치',
+          beforePhoto: nightForm.beforePhoto || '',
+          afterPhoto: nightForm.afterPhoto || '',
+          date: getTodayIso(),
+          time: getCurrentTimeStr(),
+          author: userName,
+          branch: branchName,
+          itemUpdatedAt: nowMs,
+          deleted: false
+        };
+        const nextList = mergeNightRecords(nightRecords, [newRec], deletedNightIdsRef.current);
+        setNightRecords(nextList);
+        setCheckedNightIds((p) => Array.from(new Set([newRec.id, ...p])));
+        await idbSetItem('night_data', { items: nextList, deletedIds: deletedNightIdsRef.current, updatedAtMs: nowMs });
+
         const res = await saveSingleNightToCloud(newRec);
         setNightForm({ brandName: '', issue: '미소등', resolution: '소등조치', beforePhoto: '', afterPhoto: '' });
         setIsSavingNight(false);
@@ -1999,7 +2026,7 @@ export default function App() {
         } else {
           showToast(`⚠️ [${nightFloor}] 서버 전송 실패(${res.reason}) — 내 폰에만 임시 저장됨`);
         }
-
+      };   
       return (
         <PageShell deviceMode={previewDevice}>
           <div className="bg-[#1f497d] text-white text-2xl font-black py-3.5 rounded-2xl text-center mb-3 shadow">야간보안 점검 등록 ({nightFloor})</div>
