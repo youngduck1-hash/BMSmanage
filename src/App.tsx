@@ -1023,14 +1023,14 @@ export default function App() {
   const lastParkingTsRef = useRef(0);
 
   const [nightFloor, setNightFloor] = useState('4F');
-  const [nightRecords, setNightRecords] = useState(() => [DEFAULT_NIGHT_RECORD]);
+  const [nightRecords, setNightRecords] = useState([]);
   const [nightCloudCount, setNightCloudCount] = useState(0);
   const [nightForm, setNightForm] = useState({ brandName: '', issue: '미소등', resolution: '소등조치', beforePhoto: '', afterPhoto: '' });
   const [isPhotoProcessing, setIsPhotoProcessing] = useState(false);
   const [isSavingNight, setIsSavingNight] = useState(false);
   const [nightPeriodTab, setNightPeriodTab] = useState('all');
   const [nightDateFilter, setNightDateFilter] = useState({ start: '2026-10-31', end: getTodayIso() });
-  const [checkedNightIds, setCheckedNightIds] = useState(['n1']);
+  const [checkedNightIds, setCheckedNightIds] = useState([]);
   const deletedNightIdsRef = useRef([]);
   const localRecentNightIdsRef = useRef(new Set());
   const isCloudLoadedRef = useRef(false);
