@@ -2329,7 +2329,7 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
       );
     }
 
-    // --- PAGE 18: 환경개선 사전등록 (AS-IS) ---
+   // --- PAGE 18: 환경개선 사전등록 (AS-IS) ---
     if (page === 18) {
       return (
         <PageShell deviceMode={previewDevice}>
@@ -2341,7 +2341,7 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
                 onChange={(e) => setEnvPreForm((p) => ({ ...p, floor: e.target.value }))}
                 className="border-2 border-slate-300 rounded-xl p-2 font-black bg-white text-slate-900 focus:outline-none focus:border-red-500"
               >
-                {NIGHT_FLOORS.map((f) => (
+                {ENV_FLOORS.map((f) => (
                   <option key={f} value={f} className="bg-white text-slate-900 font-black">
                     {f}
                   </option>
@@ -2389,7 +2389,12 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
               value={targetRec?.id || ''}
               onChange={(e) => {
                 const found = envRecords.find((x) => x.id === e.target.value);
-                setEnvResultForm({ selectedId: e.target.value, action: found?.action || '', completeDate: found?.completeDate || getTodayIso(), afterPhoto: found?.afterPhoto || '' });
+                setEnvResultForm({
+                  selectedId: e.target.value,
+                  action: found?.action ? found.action : '조치완료',
+                  completeDate: found?.completeDate || getTodayIso(),
+                  afterPhoto: found?.afterPhoto || ''
+                });
               }}
               className="w-full border-2 border-slate-300 rounded-xl p-2.5 font-black bg-white text-slate-900 focus:outline-none focus:border-blue-600"
             >
@@ -2409,7 +2414,13 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
                 <div className="text-[10px] text-slate-500 mt-0.5">등록일: {targetRec.regDate}</div>
               </div>
             )}
-            <textarea rows={3} value={envResultForm.action} onChange={(e) => setEnvResultForm((p) => ({ ...p, action: e.target.value }))} placeholder="개선 조치 내용 입력" className="w-full border-2 border-slate-300 rounded-xl p-2.5 font-bold bg-blue-50 text-slate-900 placeholder:text-slate-400" />
+            <textarea
+              rows={3}
+              value={envResultForm.action}
+              onChange={(e) => setEnvResultForm((p) => ({ ...p, action: e.target.value }))}
+              placeholder="개선 조치 내용 입력 (기본값: 조치완료)"
+              className="w-full border-2 border-slate-300 rounded-xl p-2.5 font-bold bg-blue-50 text-slate-900 placeholder:text-slate-400"
+            />
             <input type="date" value={envResultForm.completeDate} onChange={(e) => setEnvResultForm((p) => ({ ...p, completeDate: e.target.value }))} className="w-full border-2 border-slate-300 rounded-xl p-2 font-black bg-white text-slate-900" />
             <label className="h-32 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50 flex items-center justify-center cursor-pointer overflow-hidden">
               {envResultForm.afterPhoto ? <img src={envResultForm.afterPhoto} alt="TO-BE" className="w-full h-full object-cover" /> : <span className="font-black text-blue-700">📷 개선 후(TO-BE) 완료 사진 선택</span>}
@@ -2419,11 +2430,21 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
               type="button"
               onClick={async () => {
                 if (!targetRec) return showToast('먼저 사전등록 항목을 등록하세요.');
-                if (!envResultForm.action.trim()) return showToast('개선 조치 내용을 입력해주세요.');
+                const actionText = envResultForm.action.trim() || '조치완료';
                 const next = envRecords.map((item) =>
-                  item.id === targetRec.id ? { ...item, action: envResultForm.action.trim(), completeDate: envResultForm.completeDate || getTodayIso(), afterPhoto: envResultForm.afterPhoto || item.afterPhoto, status: 'completed', updatedAtMs: Date.now() } : item
+                  item.id === targetRec.id
+                    ? {
+                        ...item,
+                        action: actionText,
+                        completeDate: envResultForm.completeDate || getTodayIso(),
+                        afterPhoto: envResultForm.afterPhoto || item.afterPhoto,
+                        status: 'completed',
+                        updatedAtMs: Date.now()
+                      }
+                    : item
                 );
                 setEnvRecords(next);
+                setEnvResultForm({ selectedId: '', action: '조치완료', completeDate: getTodayIso(), afterPhoto: '' });
                 await saveStoreDoc('env_data', next, '개선 결과(TO-BE) 저장 완료!');
                 setPage(20);
               }}
