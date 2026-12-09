@@ -1474,7 +1474,92 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
   const [utilityRows, setUtilityRows] = useState(DEFAULT_UTILITY_DATA);
   const [selectedUtilIdx, setSelectedUtilIdx] = useState(4);
   const [newMonthLabel, setNewMonthLabel] = useState('');
+// ③ 모바일 홈화면 아이콘 알림 배지(setAppBadge) & 동적 파비콘 상태 관리
+  const BADGE_CLEARED_KEY = 'bms_badge_cleared_at_v1';
+  const [notifPerm, setNotifPerm] = useState(() => {
+    try {
+      return typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    } catch (e) {
+      return 'unsupported';
+    }
+  });
+  const [badgeClearedAt, setBadgeClearedAt] = useState(() => {
+    try {
+      return Number(window.localStorage.getItem(BADGE_CLEARED_KEY)) || 0;
+    } catch (e) {
+      return 0;
+    }
+  });
 
+  // PWA 서비스 워커 자동 등록
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  }, []);
+
+  // 메뉴별 미확인 신규 건수 + 조치대기 환경개선 건수 실시간 계산
+  const badgeCounts = useMemo(() => {
+    const today = getTodayIso();
+    const parseTs = (item) => {
+      if (item?.itemUpdatedAt) return Number(item.itemUpdatedAt) || 0;
+      if (item?.updatedAtMs) return Number(item.updatedAtMs) || 0;
+      const idMatch = String(item?.id || '').match(/_(\d{13})_/);
+      if (idMatch) return Number(idMatch[1]);
+      if (item?.date && item?.time) {
+        const parsed = Date.parse(`${item.date}T${item.time}:00`);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      return item?.date === today ? Date.now() : 0;
+    };
+
+    const parking = violations.filter((v) => v.date === today && parseTs(v) > badgeClearedAt).length;
+    const night = nightRecords.filter((r) => r.date === today && parseTs(r) > badgeClearedAt).length;
+    const work = workReqList.filter((w) => w.date === today && parseTs(w) > badgeClearedAt).length;
+    const env = envRecords.filter((e) => e.status !== 'completed').length;
+    const total = parking + night + work + env;
+    return { parking, night, work, env, total };
+  }, [violations, nightRecords, workReqList, envRecords, badgeClearedAt]);
+
+  // 건수 변동 시 홈 화면 아이콘 빨간 숫자 배지 + 동적 파비콘 즉시 업데이트
+  useEffect(() => {
+    updateHomeAppBadge(badgeCounts.total);
+  }, [badgeCounts.total, notifPerm]);
+
+  // 모바일 홈화면 알림 배지 켜기 (iOS/Android 권한 요청)
+  const handleEnableAppBadge = async () => {
+    try {
+      if (typeof Notification === 'undefined') {
+        showToast('⚠️ 아이폰은 Safari [공유 → 홈 화면에 추가]로 설치 후 앱에서 눌러주세요.');
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      setNotifPerm(perm);
+      if (perm === 'granted') {
+        await updateHomeAppBadge(badgeCounts.total);
+        showToast(`✅ 모바일 홈화면 알림 배지가 활성화되었습니다! (현재 ${badgeCounts.total}건)`);
+      } else {
+        showToast('⚠️ 알림이 거부되었습니다. 휴대폰 설정 > 알림에서 허용해주세요.');
+      }
+    } catch (e) {
+      showToast('⚠️ 홈 화면에 추가된 앱에서 다시 눌러주세요.');
+    }
+  };
+
+  // 신규 알림 읽음 처리 (조치대기 환경개선 건수는 완료 전까지 유지)
+  const handleClearBadgeNow = async () => {
+    const now = Date.now();
+    setBadgeClearedAt(now);
+    try {
+      window.localStorage.setItem(BADGE_CLEARED_KEY, String(now));
+    } catch (e) {}
+    await updateHomeAppBadge(badgeCounts.env);
+    showToast(
+      badgeCounts.env > 0
+        ? `✅ 신규 알림 확인 완료 (조치대기 환경개선 ${badgeCounts.env}건 유지)`
+        : '✅ 모든 알림 배지가 초기화되었습니다.'
+    );
+  };
   const activeVersionObj = useMemo(
     () => versionHistory.find((v) => v.id === activeVersionId) || versionHistory[0],
     [versionHistory, activeVersionId]
