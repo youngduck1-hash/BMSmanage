@@ -2373,9 +2373,22 @@ const builtInVers = createInitialVersionHistory();
     if (page === 1) {
       return (
         <PageShell deviceMode={previewDevice}>
-          <div className="bg-[#1f497d] text-white text-2xl font-black py-4 rounded-2xl text-center mb-4 shadow">
-            시설관리 시스템
-          </div>
+         <div className="bg-[#1f497d] text-white py-3.5 px-4 rounded-2xl mb-4 shadow flex items-center justify-center gap-3">
+       <div className="relative w-10 h-10 rounded-xl bg-white/15 border border-white/30 flex items-center justify-center font-black text-base shadow shrink-0">
+         <span>FM</span>
+         {badgeCounts.total > 0 && (
+           <span className="absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 rounded-full bg-red-600 text-white text-[11px] font-black flex items-center justify-center border-2 border-white shadow-md">
+             {badgeCounts.total > 99 ? '99+' : badgeCounts.total}
+           </span>
+         )}
+       </div>
+       <div className="text-left">
+         <div className="text-xl font-black leading-tight">시설관리 시스템</div>
+         <div className="text-[10px] font-bold text-blue-200">
+           {userName ? `📱 이 기기 자동저장: ${branchName} · ${userName}` : '📱 본인 성명을 입력하면 이 기기에 자동 저장됩니다'}
+         </div>
+       </div>
+     </div>
           <div className="space-y-3.5 mb-auto">
             <div>
               <label className="block text-xs font-black text-slate-700 mb-1">지점명</label>
