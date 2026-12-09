@@ -1825,24 +1825,35 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
       if (Array.isArray(savedEnv) && savedEnv.length) setEnvRecords(savedEnv);
       if (Array.isArray(savedUtil) && savedUtil.length) setUtilityRows(savedUtil);
 const builtInVers = createInitialVersionHistory();
-      const mergedVers =
-        Array.isArray(savedVers) && savedVers.length
-          ? mergeVersionHistory(builtInVers, savedVers)
-          : builtInVers;
+      const cachedGhCommits = await idbGetItem('bms_github_commits_cache_v1');
+      const liveGhCommits = syncPaused ? null : await fetchGitHubCommitsSafe();
+      const activeGhCommits = Array.isArray(liveGhCommits)
+        ? liveGhCommits
+        : Array.isArray(cachedGhCommits)
+        ? cachedGhCommits
+        : [];
+      if (Array.isArray(liveGhCommits)) {
+        await idbSetItem('bms_github_commits_cache_v1', liveGhCommits);
+      }
+
+      const autoGhVers = buildAutoReleasesFromGitHub(activeGhCommits);
+      const mergedVers = mergeVersionHistory(builtInVers, savedVers, autoGhVers);
+      const latestItem = mergedVers[0] || builtInVers[0];
+      const latestVerStr = latestItem?.version || CURRENT_APP_VERSION;
       const lastSeenVersion = await idbGetItem('last_seen_app_version');
 
       setVersionHistory(mergedVers);
       await idbSetItem('bms_version_history_v1', mergedVers);
 
-      if (lastSeenVersion !== CURRENT_APP_VERSION) {
-        setActiveVersionId(LATEST_RELEASE_ID);
-        setDiffTargetId(LATEST_RELEASE_ID);
+      if (lastSeenVersion !== latestVerStr) {
+        setActiveVersionId(latestItem.id);
+        setDiffTargetId(latestItem.id);
         if (mergedVers[1]) setDiffBaseId(mergedVers[1].id);
         setHasNewUpdate(true);
-        showToast(`🎉 새 버전(${CURRENT_APP_VERSION}) 업데이트가 반영되었습니다!`);
+        showToast(`🎉 새 버전(${latestVerStr}) 업데이트가 자동 반영되었습니다!`);
       } else {
-        setActiveVersionId(mergedVers[0].id);
-        setDiffTargetId(mergedVers[0].id);
+        setActiveVersionId(latestItem.id);
+        setDiffTargetId(latestItem.id);
         if (mergedVers[1]) setDiffBaseId(mergedVers[1].id);
       }
     };
