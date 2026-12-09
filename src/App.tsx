@@ -2724,6 +2724,32 @@ const [isSyncingReleases, setIsSyncingReleases] = useState(false);
             className="mt-2 w-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-black py-2 rounded-2xl text-xs flex items-center justify-center gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5" />
+          {/* 모바일 홈화면 아이콘 알림 배지 켜기 / 초기화 */}
+          <div className="mt-2.5 flex gap-1.5">
+            <button
+              type="button"
+              onClick={handleEnableAppBadge}
+              className={`flex-1 py-2.5 px-2 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 shadow-sm border ${
+                notifPerm === 'granted'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  : 'bg-red-600 border-red-700 text-white'
+              }`}
+            >
+              <span>{notifPerm === 'granted' ? '🔔 모바일 알림배지 켜짐' : '🔔 모바일 알림배지 켜기'}</span>
+              {badgeCounts.total > 0 && (
+                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center border border-white">
+                  {badgeCounts.total > 99 ? '99+' : badgeCounts.total}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleClearBadgeNow}
+              className="px-3 py-2.5 rounded-2xl bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-black shrink-0"
+            >
+              배지 초기화
+            </button>
+          </div>  
             오류 시 정지하고 다시 셋팅하기
           </button>
           {renderFooterBar()}
