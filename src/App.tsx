@@ -1115,6 +1115,16 @@ const buildStandaloneHtmlSource = ({
 
 // ★ 앞으로 업데이트할 때는 이 배열 맨 위에 1개 항목만 추가하면 전 기기에 자동 버전업 표시됩니다.
 const RELEASE_CHANGELOG = [
+  {
+    id: 'ver_11_3_2',
+    version: 'v11.3.2',
+    date: '2026-12-09 15:20',
+    author: '김영덕',
+    tag: '기능추가',
+    isRelease: true,
+    title: '기기별 본인 정보 자동 셋팅 · 시설관리 아이콘 빨간 배지 · 홈화면 setAppBadge 및 동적 파비콘 적용',
+    details: '기기별 최초 로그인 시 본인 지점·성명이 자동 저장되도록 개선하고, 시설관리 아이콘 우측 상단 빨간 원·흰색 숫자 배지와 모바일 홈화면 아이콘 알림 배지(setAppBadge)·동적 파비콘을 연동했습니다.'
+  },
  {
     id: 'ver_11_3_1',
     version: 'v11.3.1',
