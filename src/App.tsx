@@ -4069,14 +4069,7 @@ const [isSyncingReleases, setIsSyncingReleases] = useState(false);
       </div>
     );
   }
-<div className="relative w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-black text-white shadow">
-              FM
-              {badgeCounts.total > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center border-2 border-white shadow">
-                  {badgeCounts.total > 99 ? '99+' : badgeCounts.total}
-                </span>
-              )}
-            </div>
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {studioOverlays}
