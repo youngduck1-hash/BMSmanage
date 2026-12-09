@@ -1321,7 +1321,7 @@ export default function App() {
   });
   const [userName, setUserName] = useState(() => {
     const saved = readLocalJson(LOCAL_PROFILE_KEY, null);
-    return saved?.userName || '김영덕';
+    return saved?.userName || '';
   });
   const [myLoginHistory, setMyLoginHistory] = useState(() => {
     const saved = readLocalJson(LOCAL_LOGIN_LOG_KEY, []);
