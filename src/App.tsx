@@ -1968,7 +1968,12 @@ const builtInVers = createInitialVersionHistory();
             return merged;
           });
           if (isCloudLoadedRef.current && hasRemoteUpdate) {
-            showToast('🔔 다른 기기의 야간보안 점검 기록이 실시간 반영되었습니다!');
+           showToast('🔔 다른 기기의 야간보안 점검 기록이 실시간 반영되었습니다!');
+triggerNightSecurityAlarm(
+  `[야간보안 점검] ${branchName} 신규 등록`,
+  '보안점검 결과표에 새로운 점검 내역이 등록되었습니다.',
+  `night_${Date.now()}`
+);
           }
         },
         (err) => setCloudErrorMsg(formatFirebaseError(err, '보안구독'))
@@ -2016,7 +2021,12 @@ const builtInVers = createInitialVersionHistory();
           return merged;
         });
         if (hasRemoteUpdate) {
-          showToast('🔔 다른 기기의 야간보안 점검 기록이 실시간 반영되었습니다!');
+        showToast('🔔 다른 기기의 야간보안 점검 기록이 실시간 반영되었습니다!');
+triggerNightSecurityAlarm(
+  `[야간보안 점검] ${branchName} 신규 등록`,
+  '보안점검 결과표에 새로운 점검 내역이 등록되었습니다.',
+  `night_${Date.now()}`
+);
         }
         firstLoad = false;
         isCloudLoadedRef.current = true;
