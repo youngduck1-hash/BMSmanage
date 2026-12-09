@@ -306,6 +306,100 @@ if (isValidFirebaseConfig(initialFirebaseConfig)) {
 
 const APP_ID = rawEnvAppId;
 const WORKREQ_DIRECT_URL = 'https://bms-manage.vercel.app/?form=workreq#workreq';
+// 동적 파비콘(브라우저 탭 아이콘 우측 상단 빨간 원·흰색 숫자) 생성 및 적용
+const updateDynamicFavicon = (count) => {
+  try {
+    if (typeof document === 'undefined') return;
+    const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const applyIconHref = () => {
+      const dataUrl = canvas.toDataURL('image/png');
+      let link = document.querySelector("link[rel='icon']");
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'icon';
+        document.head.appendChild(link);
+      }
+      link.type = 'image/png';
+      link.href = dataUrl;
+    };
+
+    const drawBadgeOverlay = () => {
+      if (safeCount <= 0) return;
+      const label = safeCount > 99 ? '99+' : String(safeCount);
+      const r = label.length >= 3 ? 34 : 30;
+      const cx = size - r - 2;
+      const cy = r + 2;
+
+      // 흰색 테두리 + 빨간색 원
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+
+      // 흰색 굵은 숫자
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 ${label.length >= 3 ? 28 : 34}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, cx, cy + 2);
+    };
+
+    const drawFallbackBase = () => {
+      ctx.fillStyle = '#1f497d';
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(6, 6, size - 12, size - 12, 26) : ctx.fillRect(6, 6, size - 12, size - 12);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 50px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('FM', size / 2, size / 2 + 4);
+      drawBadgeOverlay();
+      applyIconHref();
+    };
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(img, 4, 4, size - 8, size - 8);
+      drawBadgeOverlay();
+      applyIconHref();
+    };
+    img.onerror = drawFallbackBase;
+    img.src = '/icon-512.png';
+  } catch (e) {}
+};
+
+// 모바일 홈화면 앱 아이콘 배지(setAppBadge) + 타이틀 + 동적 파비콘 동시 갱신
+const updateHomeAppBadge = async (count) => {
+  try {
+    const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+    if (typeof document !== 'undefined') {
+      document.title = safeCount > 0 ? `(${safeCount}) 이랜드 시설관리` : '이랜드 시설관리';
+    }
+    updateDynamicFavicon(safeCount);
+    if (typeof navigator !== 'undefined') {
+      if (safeCount > 0 && typeof navigator.setAppBadge === 'function') {
+        await navigator.setAppBadge(safeCount);
+      } else if (safeCount === 0 && typeof navigator.clearAppBadge === 'function') {
+        await navigator.clearAppBadge();
+      }
+    }
+  } catch (e) {}
+};
 // ============================================================================
 // 2. IndexedDB 로컬 저장소 (운영 데이터 + 버전 히스토리 영구 보관)
 // ============================================================================
