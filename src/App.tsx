@@ -3141,7 +3141,18 @@ const [isSyncingReleases, setIsSyncingReleases] = useState(false);
 
       return (
         <PageShell deviceMode={previewDevice}>
-          <div className="bg-[#1f497d] text-white text-2xl font-black py-3 rounded-2xl text-center mb-2 shadow">보안점검 결과표</div>
+         <div className="bg-[#1f497d] text-white py-3 px-3 rounded-2xl mb-2 shadow flex items-center justify-between gap-2">
+            <span className="text-xl font-black">보안점검 결과표</span>
+            {badgeCounts.night > 0 && (
+              <button
+                type="button"
+                onClick={handleClearBadgeNow}
+                className="px-2.5 py-1 rounded-full bg-red-600 text-white text-[10.5px] font-black border border-white shadow shrink-0"
+              >
+                🔔 신규 {badgeCounts.night}건 확인완료
+              </button>
+            )}
+          </div>
                     {/* 실시간 서버 연동 상태 + 내 폰 자료 일괄 업로드 바 */}
           <div className="mb-2 p-2 rounded-xl border bg-slate-50 border-slate-200 space-y-1.5">
             <div className="flex items-center justify-between gap-1 text-[11px] font-black">
