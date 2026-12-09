@@ -1689,6 +1689,55 @@ const [envRecords, setEnvRecords] = useState(DEFAULT_ENV_RECORDS);
         : '✅ 모든 알림 배지가 초기화되었습니다.'
     );
   };
+  // 야간보안 신규 등록 시 스마트폰 시스템 알림창 + 진동 + 알림음 발송
+  const triggerNightSecurityAlarm = async (titleText, bodyText, tagId = 'night_alarm') => {
+    try {
+      // 1. 스마트폰 진동 (지원 기기)
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([250, 120, 250]);
+      }
+
+      // 2. 짧은 알림음 재생 (사용자 터치 이후 브라우저 허용 시)
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          gain.gain.setValueAtTime(0.15, ctx.currentTime);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.18);
+        }
+      } catch (audioErr) {}
+
+      // 3. 스마트폰 상단 시스템 알림 팝업 (서비스 워커 우선, 일반 Notification 폴백)
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg && typeof reg.showNotification === 'function') {
+            await reg.showNotification(titleText, {
+              body: bodyText,
+              icon: '/icon-512.png',
+              badge: '/icon-512.png',
+              tag: tagId,
+              renotify: true,
+              data: { url: 'https://bms-manage.vercel.app/?page=12' }
+            });
+            return;
+          }
+        }
+        new Notification(titleText, {
+          body: bodyText,
+          icon: '/icon-512.png',
+          tag: tagId
+        });
+      }
+    } catch (e) {}
+  };
   const activeVersionObj = useMemo(
     () => versionHistory.find((v) => v.id === activeVersionId) || versionHistory[0],
     [versionHistory, activeVersionId]
