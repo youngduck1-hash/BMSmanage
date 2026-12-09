@@ -3903,7 +3903,14 @@ const builtInVers = createInitialVersionHistory();
       <header className="sticky top-0 z-50 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 sm:px-5 py-2.5">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-          
+         <div className="relative w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-black text-white shadow">
+              FM
+              {badgeCounts.total > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center border-2 border-white shadow">
+                  {badgeCounts.total > 99 ? '99+' : badgeCounts.total}
+                </span>
+              )}
+            </div> 
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="font-black text-sm sm:text-base text-white tracking-tight">시설관리 앱 스튜디오</h1>
