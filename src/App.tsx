@@ -2505,16 +2505,23 @@ const builtInVers = createInitialVersionHistory();
 
     // --- PAGE 2: 시설관리 항목 ---
     if (page === 2) {
-      const menus = [
-        { id: 1, label: '1. 주차관리(일)', icon: '🚗', target: 4 },
-        { id: 2, label: '2. 야간보안 점검 결과(일)', icon: '🛡️', target: 10 },
-        { id: 3, label: '3. 작업신청서(일)', icon: '📋', target: 13 },
-        { id: 4, label: '4. 환경개선(월)', icon: '🌿', target: 17 },
-        { id: 5, label: '5. 수도광열비 현황(월)', icon: '⚡', target: 21 }
+     const menus = [
+        { id: 1, label: '1. 주차관리(일)', icon: '🚗', target: 4, badge: badgeCounts.parking },
+        { id: 2, label: '2. 야간보안 점검 결과(일)', icon: '🛡️', target: 10, badge: badgeCounts.night },
+        { id: 3, label: '3. 작업신청서(일)', icon: '📋', target: 13, badge: badgeCounts.work },
+        { id: 4, label: '4. 환경개선(월)', icon: '🌿', target: 17, badge: badgeCounts.env },
+        { id: 5, label: '5. 수도광열비 현황(월)', icon: '⚡', target: 21, badge: 0 }
       ];
       return (
         <PageShell deviceMode={previewDevice}>
-          <div className="bg-[#dc2626] text-white text-2xl font-black py-4 rounded-2xl text-center mb-5 shadow">시설관리 항목</div>
+          <div className="relative bg-[#dc2626] text-white text-2xl font-black py-4 rounded-2xl text-center mb-5 shadow">
+            시설관리 항목
+            {badgeCounts.total > 0 && (
+              <span className="absolute -top-2 -right-2 min-w-[26px] h-[26px] px-1.5 rounded-full bg-red-600 text-white text-xs font-black flex items-center justify-center border-2 border-white shadow-lg">
+                {badgeCounts.total > 99 ? '99+' : badgeCounts.total}
+              </span>
+            )}
+          </div>
           <div className="space-y-3 mb-auto">
             {menus.map((m) => {
               const active = selectedMenu === m.id;
@@ -2534,7 +2541,15 @@ const builtInVers = createInitialVersionHistory();
                     </span>
                     <span>{m.label}</span>
                   </div>
-                  <span className="text-xl">{m.icon}</span>
+                  {/* 우측 아이콘 오른쪽 상단 빨간 원·흰색 숫자 배지 */}
+                  <div className="relative flex items-center justify-center w-9 h-9">
+                    <span className="text-2xl">{m.icon}</span>
+                    {m.badge > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center border-2 border-white shadow">
+                        {m.badge > 99 ? '99+' : m.badge}
+                      </span>
+                    )}
+                  </div>
                 </button>
               );
             })}
