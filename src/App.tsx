@@ -3869,22 +3869,33 @@ const [isSyncingReleases, setIsSyncingReleases] = useState(false);
         </div>
       )}
 
-      {showVersionModal && (
+{showVersionModal && (
         <div className="fixed inset-0 z-[9999] bg-black/75 flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-2 border-slate-700 space-y-3">
             <div className="flex items-center justify-between bg-slate-800 text-white px-4 py-2.5 rounded-xl">
               <span className="font-black text-sm">업데이트 내역 ({APP_VERSION})</span>
-              <button type="button" onClick={() => setShowVersionModal(false)}>
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isSyncingReleases}
+                  onClick={handleRefreshAutoReleases}
+                  className="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black flex items-center gap-1"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isSyncingReleases ? 'animate-spin' : ''}`} />
+                  <span>{isSyncingReleases ? '확인중' : '자동확인'}</span>
+                </button>
+                <button type="button" onClick={() => setShowVersionModal(false)}>
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px]">
               <div className="font-black text-emerald-800">
-                현재 적용된 최신 배포: {CURRENT_APP_VERSION}
+                현재 적용된 최신 배포: {latestReleaseVersion}
               </div>
               <div className="text-emerald-700 font-bold mt-0.5">
-                {RELEASE_CHANGELOG[0]?.title}
+                {latestReleaseObj?.title}
               </div>
             </div>
 
@@ -3899,24 +3910,26 @@ const [isSyncingReleases, setIsSyncingReleases] = useState(false);
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 text-xs font-black">
-                    <div className="flex items-center gap-1.5 text-blue-700">
+                    <div className="flex items-center gap-1 text-blue-700 flex-wrap">
                       <span>{v.version}</span>
                       <span
                         className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${
-                          v.isRelease
+                          v.isAutoGitHub
+                            ? 'bg-emerald-600 text-white'
+                            : v.isRelease
                             ? 'bg-blue-600 text-white'
                             : 'bg-slate-200 text-slate-700'
                         }`}
                       >
-                        {v.isRelease ? '공식배포' : '스냅샷'}
+                        {v.isAutoGitHub ? 'GitHub자동' : v.isRelease ? '공식배포' : '스냅샷'}
                       </span>
-                      {v.version === CURRENT_APP_VERSION && (
+                      {v.version === latestReleaseVersion && (
                         <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[9px] font-black">
                           최신
                         </span>
                       )}
                     </div>
-                    <span className="text-slate-500 text-[10px]">{v.date}</span>
+                    <span className="text-slate-500 text-[10px] shrink-0">{v.date}</span>
                   </div>
                   <div className="text-xs font-black text-slate-900 mt-1">{v.title}</div>
                   <div className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">{v.details}</div>
