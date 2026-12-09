@@ -2471,11 +2471,40 @@ const builtInVers = createInitialVersionHistory();
     { step: '5', label: '수도광열비(월)', p: 21 }
   ];
 
+const [isSyncingReleases, setIsSyncingReleases] = useState(false);
+  const latestReleaseObj = versionHistory[0] || RELEASE_CHANGELOG[0];
+  const latestReleaseVersion = latestReleaseObj?.version || CURRENT_APP_VERSION;
+
+  // 필요 시 버튼 1번으로 GitHub 최신 커밋 이력 즉시 새로고침
+  const handleRefreshAutoReleases = async () => {
+    if (isSyncingReleases) return;
+    setIsSyncingReleases(true);
+    const liveCommits = await fetchGitHubCommitsSafe();
+    setIsSyncingReleases(false);
+    if (!liveCommits) {
+      showToast('⚠️ GitHub 이력을 불러오지 못했습니다. 잠시 후 다시 시도하세요.');
+      return;
+    }
+    await idbSetItem('bms_github_commits_cache_v1', liveCommits);
+    const builtInVers = createInitialVersionHistory();
+    const autoGhVers = buildAutoReleasesFromGitHub(liveCommits);
+    const mergedVers = mergeVersionHistory(builtInVers, versionHistory, autoGhVers);
+    const newest = mergedVers[0];
+    setVersionHistory(mergedVers);
+    await idbSetItem('bms_version_history_v1', mergedVers);
+    if (newest) {
+      setActiveVersionId(newest.id);
+      setDiffTargetId(newest.id);
+      if (mergedVers[1]) setDiffBaseId(mergedVers[1].id);
+      showToast(`✅ 최신 버전(${newest.version})까지 자동 동기화 완료!`);
+    }
+  };
+
   const openVersionHistoryModal = async () => {
     setShowVersionModal(true);
     if (hasNewUpdate) {
       setHasNewUpdate(false);
-      await idbSetItem('last_seen_app_version', CURRENT_APP_VERSION);
+      await idbSetItem('last_seen_app_version', latestReleaseVersion);
     }
   };
 
