@@ -1114,6 +1114,11 @@ const buildStandaloneHtmlSource = ({
 };
 
 // ★ 앞으로 업데이트할 때는 이 배열 맨 위에 1개 항목만 추가하면 전 기기에 자동 버전업 표시됩니다.
+// ★ GitHub 커밋 자동 버전업 기준 설정 (이 시각 이후 커밋은 자동으로 v11.3.3, v11.3.4... 부여)
+const GITHUB_REPO_OWNER = 'youngduck1-hash';
+const GITHUB_REPO_NAME = 'BMSmanage';
+const AUTO_VERSION_BASE_ISO = '2026-12-09T06:21:00Z'; // 2026-12-09 15:21 (KST)
+
 const RELEASE_CHANGELOG = [
   {
     id: 'ver_11_3_2',
@@ -1122,10 +1127,10 @@ const RELEASE_CHANGELOG = [
     author: '김영덕',
     tag: '기능추가',
     isRelease: true,
-    title: '기기별 본인 정보 자동 셋팅 · 시설관리 아이콘 빨간 배지 · 홈화면 setAppBadge 및 동적 파비콘 적용',
-    details: '기기별 최초 로그인 시 본인 지점·성명이 자동 저장되도록 개선하고, 시설관리 아이콘 우측 상단 빨간 원·흰색 숫자 배지와 모바일 홈화면 아이콘 알림 배지(setAppBadge)·동적 파비콘을 연동했습니다.'
+    title: '기기별 본인 정보 자동 셋팅 · 시설관리 아이콘 빨간 배지 · 홈화면 배지 적용',
+    details: '기기별 본인 정보 자동 저장, 시설관리 아이콘 우측 상단 빨간 원·흰색 숫자 배지, 모바일 홈화면 알림 배지(setAppBadge) 및 동적 파비콘을 적용했습니다.'
   },
- {
+  {
     id: 'ver_11_3_1',
     version: 'v11.3.1',
     date: '2026-12-08 18:15',
@@ -1200,6 +1205,61 @@ const RELEASE_CHANGELOG = [
 const CURRENT_APP_VERSION = RELEASE_CHANGELOG[0].version;
 const LATEST_RELEASE_ID = RELEASE_CHANGELOG[0].id;
 
+const formatKstFromIso = (isoStr) => {
+  try {
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return getNowDateTimeStr();
+    const kst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+    return `${kst.getUTCFullYear()}-${pad2(kst.getUTCMonth() + 1)}-${pad2(kst.getUTCDate())} ${pad2(kst.getUTCHours())}:${pad2(kst.getUTCMinutes())}`;
+  } catch (e) {
+    return getNowDateTimeStr();
+  }
+};
+
+const detectCommitTag = (msg = '') => {
+  const s = String(msg).toLowerCase();
+  if (/(버그|오류|에러|수정|fix|error|bug)/.test(s)) return '버그수정';
+  if (/(추가|신규|연동|배지|알림|자동|기능|feat|add)/.test(s)) return '기능추가';
+  if (/(안정|정리|개선|최적화|refactor)/.test(s)) return '안정화';
+  return '코드수정';
+};
+
+const parseVerTuple = (ver = '') => {
+  const m = String(ver).match(/(\d+)\.(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+};
+
+const createReleaseEntryObject = (rel, baseCounts) => ({
+  ...rel,
+  codeTsx: buildReactTsxSource({
+    version: rel.version,
+    branchName: '인천점',
+    userName: '김영덕',
+    activeProjectId: 'bms-check-list',
+    counts: baseCounts
+  }),
+  codeHtml: buildStandaloneHtmlSource({
+    version: rel.version,
+    branchName: '인천점',
+    userName: '김영덕',
+    parkingCars: DEFAULT_PARKING_CARS,
+    violations: [],
+    nightRecords: [],
+    workReqList: DEFAULT_WORKREQ_LIST,
+    envRecords: DEFAULT_ENV_RECORDS,
+    utilityRows: DEFAULT_UTILITY_DATA
+  }),
+  configSnapshot: { branchName: '인천점', userName: '김영덕' },
+  dataSnapshot: {
+    parkingCars: DEFAULT_PARKING_CARS,
+    violations: [],
+    nightRecords: [],
+    workReqList: DEFAULT_WORKREQ_LIST,
+    envRecords: DEFAULT_ENV_RECORDS,
+    utilityRows: DEFAULT_UTILITY_DATA
+  }
+});
+
 const createInitialVersionHistory = () => {
   const baseCounts = {
     parking: DEFAULT_PARKING_CARS.length,
@@ -1208,44 +1268,103 @@ const createInitialVersionHistory = () => {
     workReq: DEFAULT_WORKREQ_LIST.length,
     env: DEFAULT_ENV_RECORDS.length
   };
-  return RELEASE_CHANGELOG.map((rel) => ({
-    ...rel,
-    codeTsx: buildReactTsxSource({
-      version: rel.version,
-      branchName: '인천점',
-      userName: '김영덕',
-      activeProjectId: 'bms-check-list',
-      counts: baseCounts
-    }),
-    codeHtml: buildStandaloneHtmlSource({
-      version: rel.version,
-      branchName: '인천점',
-      userName: '김영덕',
-      parkingCars: DEFAULT_PARKING_CARS,
-      violations: [],
-      nightRecords: [],
-      workReqList: DEFAULT_WORKREQ_LIST,
-      envRecords: DEFAULT_ENV_RECORDS,
-      utilityRows: DEFAULT_UTILITY_DATA
-    }),
-    configSnapshot: { branchName: '인천점', userName: '김영덕' },
-    dataSnapshot: {
-      parkingCars: DEFAULT_PARKING_CARS,
-      violations: [],
-      nightRecords: [],
-      workReqList: DEFAULT_WORKREQ_LIST,
-      envRecords: DEFAULT_ENV_RECORDS,
-      utilityRows: DEFAULT_UTILITY_DATA
-    }
-  }));
+  return RELEASE_CHANGELOG.map((rel) => createReleaseEntryObject(rel, baseCounts));
 };
 
-// 공식 배포 히스토리 + 사용자 저장 스냅샷 자동 병합 (구버전 캐시 덮어쓰기 방지)
-const mergeVersionHistory = (builtInList, savedList) => {
-  const builtInMap = new Map(toArray(builtInList).map((v) => [v.id, v]));
-  const customOnly = toArray(savedList).filter((v) => v && v.id && !builtInMap.has(v.id));
-  const combined = [...toArray(builtInList), ...customOnly];
-  return combined.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+// GitHub 커밋 배열을 자동으로 버전 히스토리 항목으로 변환
+const buildAutoReleasesFromGitHub = (commits = []) => {
+  const baseMs = Date.parse(AUTO_VERSION_BASE_ISO) || 0;
+  const baseCounts = {
+    parking: DEFAULT_PARKING_CARS.length,
+    violations: 0,
+    night: 0,
+    workReq: DEFAULT_WORKREQ_LIST.length,
+    env: DEFAULT_ENV_RECORDS.length
+  };
+
+  const newerCommits = toArray(commits)
+    .filter((c) => {
+      const iso = c?.commit?.committer?.date || c?.commit?.author?.date || '';
+      return iso && Date.parse(iso) > baseMs;
+    })
+    .sort((a, b) => {
+      const ta = Date.parse(a?.commit?.committer?.date || a?.commit?.author?.date || 0);
+      const tb = Date.parse(b?.commit?.committer?.date || b?.commit?.author?.date || 0);
+      return ta - tb; // 오래된 커밋부터 순서대로 버전 증가
+    });
+
+  let runningVer = CURRENT_APP_VERSION;
+  const generated = newerCommits.map((c) => {
+    const sha = String(c?.sha || '').slice(0, 7) || generateId('gh');
+    const rawMsg = String(c?.commit?.message || '코드 업데이트').trim();
+    const lines = rawMsg.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const firstLine = lines[0] || '코드 업데이트';
+    const extraDetail = lines.slice(1).join(' ');
+
+    // 커밋 메시지에 v11.x.x가 직접 적혀 있으면 해당 버전 우선 사용, 없으면 자동 +0.0.1
+    const explicitVer = rawMsg.match(/v(\d+\.\d+\.\d+)/i);
+    runningVer = explicitVer ? `v${explicitVer[1]}` : suggestNextVersion(runningVer);
+
+    const prettyTitle = /^Update\s+(.+)$/i.test(firstLine)
+      ? `${firstLine.replace(/^Update\s+/i, '')} 파일 자동 업데이트`
+      : firstLine;
+
+    const isoDate = c?.commit?.committer?.date || c?.commit?.author?.date || '';
+    const authorName = c?.commit?.author?.name || '김영덕';
+
+    return createReleaseEntryObject(
+      {
+        id: `gh_${sha}`,
+        version: runningVer,
+        date: formatKstFromIso(isoDate),
+        author: authorName === 'youngduck1-hash' ? '김영덕' : authorName,
+        tag: detectCommitTag(rawMsg),
+        isRelease: true,
+        isAutoGitHub: true,
+        commitSha: sha,
+        commitUrl: c?.html_url || '',
+        title: prettyTitle,
+        details: extraDetail || `GitHub 커밋(${sha}) 반영으로 자동 버전업되었습니다.`
+      },
+      baseCounts
+    );
+  });
+
+  return generated.reverse(); // 최신 버전이 맨 위로 오도록 정렬
+};
+
+const fetchGitHubCommitsSafe = async () => {
+  try {
+    const url = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/commits?per_page=25`;
+    const res = await fetch(url, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store'
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return Array.isArray(json) ? json : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+// GitHub 자동 커밋 + 기본 공식 배포 + 사용자 저장 스냅샷 병합
+const mergeVersionHistory = (builtInList, savedList, autoList = []) => {
+  const map = new Map();
+  [...toArray(autoList), ...toArray(builtInList), ...toArray(savedList)].forEach((v) => {
+    if (!v || !v.id) return;
+    if (!map.has(v.id)) map.set(v.id, v);
+  });
+  return Array.from(map.values()).sort((a, b) => {
+    const dateDiff = String(b.date || '').localeCompare(String(a.date || ''));
+    if (dateDiff !== 0) return dateDiff;
+    const va = parseVerTuple(a.version);
+    const vb = parseVerTuple(b.version);
+    for (let i = 0; i < 3; i++) {
+      if (vb[i] !== va[i]) return vb[i] - va[i];
+    }
+    return 0;
+  });
 };
 // 디바이스 크기별 앱 래퍼
 function PageShell({ deviceMode = 'mobile', children }) {
