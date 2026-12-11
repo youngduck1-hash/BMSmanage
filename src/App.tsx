@@ -1244,8 +1244,34 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
   const [showCodeAuthModal, setShowCodeAuthModal] = useState(false);
   const [codeAuthForm, setCodeAuthForm] = useState({ name: '김영덕', pw: '' });
   const [pendingCodeAction, setPendingCodeAction] = useState(null);
-  const [showChangePwBox, setShowChangePwBox] = useState(false);
-  const [newCodePwInput, setNewCodePwInput] = useState('');
+  const [showChangePwModal, setShowChangePwModal] = useState(false);
+  const [changePwForm, setChangePwForm] = useState({ name: '김영덕', currentPw: '', newPw: '', confirmPw: '' });
+
+  const openChangePwModal = () => {
+    setChangePwForm({ name: '김영덕', currentPw: '', newPw: '', confirmPw: '' });
+    setShowCodeAuthModal(false);
+    setShowChangePwModal(true);
+  };
+
+  const handleSaveChangedPassword = async () => {
+    const nextPw = changePwForm.newPw.trim();
+    if (changePwForm.name.trim() !== '김영덕') {
+      return showToast('⚠️ [김영덕] 관리자만 비밀번호를 변경할 수 있습니다.');
+    }
+    if (changePwForm.currentPw !== codePassword) {
+      return showToast('⚠️ 현재 비밀번호가 일치하지 않습니다.');
+    }
+    if (nextPw.length < 4) {
+      return showToast('⚠️ 새 비밀번호는 4자리 이상 입력해주세요.');
+    }
+    if (nextPw !== changePwForm.confirmPw.trim()) {
+      return showToast('⚠️ 새 비밀번호 확인이 일치하지 않습니다.');
+    }
+    setCodePassword(nextPw);
+    setShowChangePwModal(false);
+    setChangePwForm({ name: '김영덕', currentPw: '', newPw: '', confirmPw: '' });
+    await saveStoreDoc('code_lock_pw', nextPw, '코드 비밀번호가 변경되어 모든 기기에 저장되었습니다!');
+  };
 
   const activeVersionObj = useMemo(
     () => versionHistory.find((v) => v.id === activeVersionId) || versionHistory[0],
@@ -1501,6 +1527,15 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
             if (items && items.elec) {
               setUtilityBook(items);
               idbSetItem('utility_book_v2', items);
+            }
+            return;
+          }
+
+          if (id === 'code_lock_pw') {
+            const pwVal = typeof items === 'string' ? items : items?.pw;
+            if (typeof pwVal === 'string' && pwVal.trim()) {
+              setCodePassword(pwVal.trim());
+              idbSetItem('code_lock_pw', pwVal.trim());
             }
             return;
           }
@@ -4542,7 +4577,7 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
         </div>
       )}
 
-      {/* 3) 김영덕 전용 코드 비밀번호 인증 모달 */}
+    {/* 3) 김영덕 전용 코드 비밀번호 인증 모달 */}
       {showCodeAuthModal && (
         <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-2 border-slate-800 space-y-3 text-xs">
@@ -4556,10 +4591,34 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
             </div>
             <div>
               <label className="font-black block mb-1">비밀번호 (초기값: 1234)</label>
-              <input type="password" value={codeAuthForm.pw} onChange={(e) => setCodeAuthForm((p) => ({ ...p, pw: e.target.value }))} placeholder="비밀번호 입력" className="w-full border-2 border-slate-300 rounded-xl px-3 py-2 font-black" />
+              <input
+                type="password"
+                value={codeAuthForm.pw}
+                onChange={(e) => setCodeAuthForm((p) => ({ ...p, pw: e.target.value }))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    if (codeAuthForm.name.trim() !== '김영덕') return showToast('⚠️ [김영덕] 관리자만 코드를 열람할 수 있습니다.');
+                    if (codeAuthForm.pw !== codePassword) return showToast('⚠️ 비밀번호가 일치하지 않습니다.');
+                    setUserName('김영덕');
+                    setIsCodeUnlocked(true);
+                    setShowCodeAuthModal(false);
+                    showToast('🔓 김영덕 관리자 인증 완료!');
+                    if (typeof pendingCodeAction === 'function') pendingCodeAction();
+                  }
+                }}
+                placeholder="비밀번호 입력"
+                className="w-full border-2 border-slate-300 rounded-xl px-3 py-2 font-black"
+              />
             </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => setShowCodeAuthModal(false)} className="flex-1 bg-slate-200 font-black py-2.5 rounded-xl">취소</button>
+            <div className="flex gap-1.5">
+              <button type="button" onClick={() => setShowCodeAuthModal(false)} className="px-3 bg-slate-200 font-black py-2.5 rounded-xl">취소</button>
+              <button
+                type="button"
+                onClick={openChangePwModal}
+                className="px-3 bg-amber-100 border border-amber-400 text-amber-900 font-black py-2.5 rounded-xl flex items-center gap-1"
+              >
+                <KeyRound className="w-3.5 h-3.5" />비번변경
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -4571,14 +4630,73 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
                   showToast('🔓 김영덕 관리자 인증 완료!');
                   if (typeof pendingCodeAction === 'function') pendingCodeAction();
                 }}
-                className="flex-[1.5] bg-blue-600 text-white font-black py-2.5 rounded-xl"
-             >
+                className="flex-1 bg-blue-600 text-white font-black py-2.5 rounded-xl"
+              >
                 인증 및 열기
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* 3-2) 코드 비밀번호 변경 모달 */}
+      {showChangePwModal && (
+        <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-2 border-indigo-700 space-y-3 text-xs">
+            <div className="flex items-center justify-between bg-indigo-700 text-white px-4 py-2.5 rounded-xl font-black text-sm">
+              <span className="flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-yellow-300" />코드 비밀번호 변경</span>
+              <button type="button" onClick={() => setShowChangePwModal(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <div>
+              <label className="font-black block mb-1">관리자 성명</label>
+              <input
+                type="text"
+                value={changePwForm.name}
+                onChange={(e) => setChangePwForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder="김영덕"
+                className="w-full border-2 border-slate-300 rounded-xl px-3 py-2 font-black"
+              />
+            </div>
+            <div>
+              <label className="font-black block mb-1">현재 비밀번호</label>
+              <input
+                type="password"
+                value={changePwForm.currentPw}
+                onChange={(e) => setChangePwForm((p) => ({ ...p, currentPw: e.target.value }))}
+                placeholder="현재 비밀번호 입력 (초기값: 1234)"
+                className="w-full border-2 border-slate-300 rounded-xl px-3 py-2 font-black"
+              />
+            </div>
+            <div>
+              <label className="font-black block mb-1">새 비밀번호 (4자리 이상)</label>
+              <input
+                type="password"
+                value={changePwForm.newPw}
+                onChange={(e) => setChangePwForm((p) => ({ ...p, newPw: e.target.value }))}
+                placeholder="새 비밀번호 입력"
+                className="w-full border-2 border-slate-300 rounded-xl px-3 py-2 font-black bg-amber-50"
+              />
+            </div>
+            <div>
+              <label className="font-black block mb-1">새 비밀번호 확인</label>
+              <input
+                type="password"
+                value={changePwForm.confirmPw}
+                onChange={(e) => setChangePwForm((p) => ({ ...p, confirmPw: e.target.value }))}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleSaveChangedPassword(); }}
+                placeholder="새 비밀번호 다시 입력"
+                className="w-full border-2 border-slate-300 rounded-xl px-3 py-2 font-black bg-amber-50"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setShowChangePwModal(false)} className="flex-1 bg-slate-200 font-black py-2.5 rounded-xl">취소</button>
+              <button type="button" onClick={handleSaveChangedPassword} className="flex-[1.5] bg-indigo-600 hover:bg-indigo-500 text-white font-black py-2.5 rounded-xl shadow">
+                비밀번호 변경 저장
+              </button>
+            </div>
+          </div>
+        </div>
+      )}  
 
       {/* 4) 앱공유 QR 모달 */}
       {showAppShareModal && (
@@ -4846,14 +4964,13 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
             <div className="px-3 py-2 bg-emerald-950/60 border-b border-emerald-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-black text-emerald-300 flex items-center gap-1.5"><Unlock className="w-3.5 h-3.5"/>김영덕 인증됨 (코드 열람/편집 가능)</span>
               <div className="flex items-center gap-1.5">
-                {showChangePwBox ? (
-                  <>
-                    <input type="password" value={newCodePwInput} onChange={(e) => setNewCodePwInput(e.target.value)} placeholder="새 비밀번호" className="bg-slate-950 border border-slate-600 rounded-lg px-2 py-1 text-xs text-white w-28" />
-                    <button type="button" onClick={async () => { if (!newCodePwInput.trim()) return; setCodePassword(newCodePwInput.trim()); await idbSetItem('code_lock_pw', newCodePwInput.trim()); setNewCodePwInput(''); setShowChangePwBox(false); showToast('✅ 코드 비밀번호가 변경되었습니다!'); }} className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-black">저장</button>
-                  </>
-                ) : (
-                  <button type="button" onClick={() => setShowChangePwBox(true)} className="px-2.5 py-1 bg-slate-800 border border-slate-600 text-slate-200 rounded-lg font-black flex items-center gap-1"><KeyRound className="w-3 h-3"/>비번변경</button>
-                )}
+                <button
+                  type="button"
+                  onClick={openChangePwModal}
+                  className="px-2.5 py-1 bg-slate-800 border border-slate-600 hover:bg-slate-700 text-slate-200 rounded-lg font-black flex items-center gap-1"
+                >
+                  <KeyRound className="w-3 h-3" />비번변경
+                </button>
                 <button type="button" onClick={() => { setIsCodeUnlocked(false); setStudioTab('preview'); showToast('🔒 코드 영역이 잠겼습니다.'); }} className="px-2.5 py-1 bg-red-600 text-white rounded-lg font-black">잠그기</button>
               </div>
             </div>
