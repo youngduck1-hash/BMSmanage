@@ -38,7 +38,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Printer,
-  Share2
+  Share2,
   Bell,
   BellRing,
   Lock,
@@ -1391,6 +1391,7 @@ export default function App() {
   }
   showToast('🔔 다른 기기의 야간보안 점검 기록이 반영되었습니다!');
 }
+        },
       (err) => setCloudErrorMsg(formatFirebaseError(err))
     );
     return () => unsub();
@@ -1405,41 +1406,26 @@ export default function App() {
       (snap) => {
         snap.docChanges().forEach((ch) => {
           if (ch.type !== 'added' && ch.type !== 'modified') return;
-          const id = ch.doc.id;
+        const id = ch.doc.id;
           const data = ch.doc.data() || {};
           const items = safeParseJson(data.payloadJson);
+
+          if (id === 'utility_book_v2') {
+            if (items && items.elec) {
+              setUtilityBook(items);
+              idbSetItem('utility_book_v2', items);
+            }
+            return;
+          }
+
           if (!Array.isArray(items)) return;
 
           if (id === 'parking_registered_cars') {
-            const ts = Number(data.updatedAtMs) || 0;
-            if ((items.length > 0 || data.explicitlyCleared) && ts >= lastParkingTsRef.current) {
-              lastParkingTsRef.current = ts;
-              const sorted = sortParkingCars(items);
-              setParkingCars(sorted);
-              idbSetItem('parking_registered_cars', { items: sorted, updatedAtMs: ts });
-            }
-          } else if (id === 'parking_violations') {
-            setViolations(items);
-            idbSetItem('parking_violations', items);
-          } else if (id === 'workreq_data') {
-            setWorkReqList(items);
-            idbSetItem('workreq_data', items);
-          } else if (id === 'env_data') {
-            setEnvRecords((prev) => {
-              const merged = mergeEnvRecords(prev, items);
-              idbSetItem('env_data', merged);
-              return merged;
-            });
+            ...
           } else if (id === 'utility_data') {
             setUtilityRows(items);
             idbSetItem('utility_data', items);
-          } else if (id === 'utility_book_v2' && data.payloadJson) {
-            const parsedBook = safeParseJson(data.payloadJson);
-            if (parsedBook && parsedBook.elec) {
-              setUtilityBook(parsedBook);
-              idbSetItem('utility_book_v2', parsedBook);
-            }
-          }
+          }  
         });
         isCloudLoadedRef.current = true;
       },
@@ -2523,14 +2509,8 @@ export default function App() {
               <input value={workReqForm.etcRequest} onChange={(e) => setWorkReqForm((p) => ({ ...p, etcRequest: e.target.value }))} placeholder="기타 요청사항 (조명 점등, E/L 가동 등)" className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" />
             </div>
 
-            <div className="border-2 border-slate-200 rounded-2xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-black">■ 용접 및 위험물 작업</span>
-                <button type="button" onClick={() => setShowWeldingBox((v) => !v)} className="bg-sky-100 border border-sky-400 px-2 py-0.5 rounded font-black text-[10px]">{showWeldingBox ? '▼접기' : '▶펴기'}</button>
-              </div>
-              {showWeldingBox && (
-                <div className="space-y-1.5 text-[11px]">
-                  <div className="flex items-center justify-between gap-1">
+           <div className="border-2 border-slate-200 rounded-2xl p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-1">
                 <span className="font-black">■ 용접 및 위험물 작업</span>
                 <div className="flex gap-1">
                   <button
@@ -2553,6 +2533,12 @@ export default function App() {
                   </button>
                 </div>
               </div>
+              {showWeldingBox && (
+                <div className="space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black">1. 용접기 (산소/전기/알곤)</span>
+                    <button type="button" onClick={() => setWorkReqForm((p) => ({ ...p, welding: { o2Qty: '', o2Loc: '', elecKw: '', elecCnt: '', elecLoc: '', argonKw: '', argonCnt: '', argonLoc: '' } }))} className="bg-sky-100 border border-sky-400 text-red-600 px-2 py-0.5 rounded font-black text-[10px]">없음</button>
+                  </div>
                   <div className="grid grid-cols-3 gap-1">
                     <input value={workReqForm.welding.o2Qty} onChange={(e) => setWorkReqForm((p) => ({ ...p, welding: { ...p.welding, o2Qty: e.target.value } }))} placeholder="산소(set)" className="bg-amber-50 border rounded px-1.5 py-1 text-center font-bold" />
                     <input value={workReqForm.welding.elecKw} onChange={(e) => setWorkReqForm((p) => ({ ...p, welding: { ...p.welding, elecKw: e.target.value } }))} placeholder="전기(Kw)" className="bg-amber-50 border rounded px-1.5 py-1 text-center font-bold" />
@@ -2991,10 +2977,9 @@ export default function App() {
       setUtilityRows(next);
     };
 
-// --- PAGE 21: 수광비 종류 ---
     if (page === 21) {
       return (
-        <PageShell deviceMode="{previewDevice}">
+        <PageShell deviceMode={previewDevice}>
           <div className="bg-[#1f497d] text-white text-2xl font-black py-3.5 rounded-2xl text-center mb-3 shadow">수광비 종류</div>
           <div className="bg-sky-500 text-white font-black text-center py-2 rounded-xl text-sm mb-3 shadow-sm">자료등록</div>
           <div className="space-y-2.5 mb-auto">
@@ -3122,7 +3107,7 @@ export default function App() {
       );
 
       return (
-        <PageShell deviceMode="{previewDevice}">
+        <PageShell deviceMode={previewDevice}>
           <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2 shadow">수광비(자료등록)</div>
           {/* 상단 4종 전환 탭 */}
           <div className="grid grid-cols-4 gap-1 mb-2">
@@ -3197,7 +3182,7 @@ export default function App() {
       };
 
       return (
-        <PageShell deviceMode="{previewDevice}">
+        <PageShell deviceMode={previewDevice}>
           <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2.5 shadow">수광비 분석(1)</div>
           {/* 기간(년도 Vs 년도, 월 ~ 월) 스크롤 선택 */}
           <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-2 mb-2.5 flex items-center gap-2 text-xs font-black">
@@ -3297,7 +3282,7 @@ export default function App() {
     };
 
     return (
-      <PageShell deviceMode="{previewDevice}">
+      <PageShell deviceMode={previewDevice}>
         <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2 shadow">수광비 분석(2)</div>
         <div className="grid grid-cols-4 gap-1 mb-2">
           {UTILITY_CATEGORIES.map((c) => (
@@ -4044,6 +4029,7 @@ export default function App() {
               <span>형식: {codeFormat.toUpperCase()} {isCodeDirty ? '(사용자 편집됨)' : '(앱 상태 자동동기화)'}</span>
             </div>
           </div>
+          )
         )}
 
         {/* ================= TAB 3: 내보내기 & 백업/복원 ================= */}
