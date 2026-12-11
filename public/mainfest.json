@@ -1,6 +1,6 @@
 {
-  "name": "이랜드 시설관리 시스템",
-  "short_name": "이랜드 시설관리",
+  "name": "인천점 시설관리 시스템",
+  "short_name": "인천점 시설관리",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f172a",
