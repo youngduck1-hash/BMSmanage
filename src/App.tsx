@@ -1440,12 +1440,30 @@ export default function App() {
 
           if (!Array.isArray(items)) return;
 
-          if (id === 'parking_registered_cars') {
-            ...
+       if (id === 'parking_registered_cars') {
+            const ts = Number(data.updatedAtMs) || 0;
+            if ((items.length > 0 || data.explicitlyCleared) && ts >= lastParkingTsRef.current) {
+              lastParkingTsRef.current = ts;
+              const sorted = sortParkingCars(items);
+              setParkingCars(sorted);
+              idbSetItem('parking_registered_cars', { items: sorted, updatedAtMs: ts });
+            }
+          } else if (id === 'parking_violations') {
+            setViolations(items);
+            idbSetItem('parking_violations', items);
+          } else if (id === 'workreq_data') {
+            setWorkReqList(items);
+            idbSetItem('workreq_data', items);
+          } else if (id === 'env_data') {
+            setEnvRecords((prev) => {
+              const merged = mergeEnvRecords(prev, items);
+              idbSetItem('env_data', merged);
+              return merged;
+            });
           } else if (id === 'utility_data') {
             setUtilityRows(items);
             idbSetItem('utility_data', items);
-          }  
+          }
         });
         isCloudLoadedRef.current = true;
       },
@@ -2981,22 +2999,7 @@ export default function App() {
       );
     }
 
-    // --- PAGE 21: 수도광열비 현황 (월) ---
-    const selUtil = utilityRows[selectedUtilIdx] || utilityRows[0];
-    const calcPct = (prev, curr) => (!prev ? '0.0' : (((curr - prev) / prev) * 100).toFixed(1));
-    const exportUtility = (mode) => {
-      const rows = utilityRows
-        .map((u) => `<tr><td><b>${u.month}</b></td><td>${formatComma(u.elecPrev)}</td><td><b>${formatComma(u.elecCurr)}</b> (${calcPct(u.elecPrev, u.elecCurr)}%)</td><td>${formatComma(u.waterPrev)}</td><td><b>${formatComma(u.waterCurr)}</b> (${calcPct(u.waterPrev, u.waterCurr)}%)</td><td>${formatComma(u.gasPrev)}</td><td><b>${formatComma(u.gasCurr)}</b> (${calcPct(u.gasPrev, u.gasCurr)}%)</td></tr>`)
-        .join('');
-      exportHtmlReport(mode, `수도광열비_현황_${getTodayIso()}.html`, `(${branchName}) 수도광열비 현황`, `<h2>(${branchName}) 월별 수도광열비 현황 (전년 대비)</h2><table><thead><tr><th>월</th><th>전기(전년)</th><th>전기(당년)</th><th>수도(전년)</th><th>수도(당년)</th><th>가스(전년)</th><th>가스(당년)</th></tr></thead><tbody>${rows}</tbody></table>`);
-    };
-
-    const updateUtilField = (field, val) => {
-      const num = Number(String(val).replace(/[^0-9]/g, '')) || 0;
-      const next = utilityRows.map((row, i) => (i === selectedUtilIdx ? { ...row, [field]: num } : row));
-      setUtilityRows(next);
-    };
-
+    // --- PAGE 21: 수광비 종류 ---
     if (page === 21) {
       return (
         <PageShell deviceMode={previewDevice}>
@@ -3850,7 +3853,7 @@ export default function App() {
                   onClick={() => setPreviewEngine('react')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-black ${previewEngine === 'react' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'}`}
                 >
-                  실시간 React 앱 (1P~21P)
+                  실시간 React 앱 (1P~27P)
                 </button>
                 <button
                   type="button"
