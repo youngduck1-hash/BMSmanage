@@ -535,7 +535,7 @@ const createDefaultWorkReqForm = () => ({
   },
   complianceSigned: false,
   liabilitySigned: false,
-  agreed: true,
+  agreed: false,
   contractorName: '',
   contractorCeo: '',
   contractorPhone: '',
@@ -1150,10 +1150,10 @@ export default function App() {
   const [checkedWorkReqIds, setCheckedWorkReqIds] = useState([]);
   const [workReqPeriodTab, setWorkReqPeriodTab] = useState('all');
   const [workReqDateFilter, setWorkReqDateFilter] = useState({ start: getMonthStartIso(), end: getTodayIso() });
-  // 14P 용접 및 위험물 작업 기본 접힘(false)
+  // 14P 용접은 기본 접힘(false), 준수사항·책임사항은 전체 내용이 보이도록 기본 펼침(true)
   const [showWeldingBox, setShowWeldingBox] = useState(false);
-  const [showComplianceBox, setShowComplianceBox] = useState(false);
-  const [showLiabilityBox, setShowLiabilityBox] = useState(false);
+  const [showComplianceBox, setShowComplianceBox] = useState(true);
+  const [showLiabilityBox, setShowLiabilityBox] = useState(true);
   const [shortWorkUrl, setShortWorkUrl] = useState('');
   const [useShortUrl, setUseShortUrl] = useState(true);
 
@@ -2575,10 +2575,37 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
       );
     }
 
-    // --- PAGE 14: 작업신청서 (작성하기 - 전체 항목 완성) ---
+    // --- PAGE 14: 작업신청서 (작성하기 - 전체 항목·필수검증 완성) ---
     if (page === 14) {
       const handleSubmitWorkReq = async (goToPrint = false) => {
-        if (!workReqForm.brandName.trim()) return showToast('브랜드명을 입력해주세요.');
+        const w0 = workReqForm.workers?.[0] || {};
+        const w1 = workReqForm.workers?.[1] || {};
+
+        if (!workReqForm.brandName.trim()) return showToast('⚠️ [필수] 브랜드명을 입력해주세요.');
+        if (!String(workReqForm.workerCount || '').trim()) return showToast('⚠️ [필수] 작업인원을 입력해주세요.');
+        if (!workReqForm.workContent.trim()) return showToast('⚠️ [필수] 작업내용을 입력해주세요.');
+        if (!workReqForm.workFloor.trim()) return showToast('⚠️ [필수] 작업위치를 입력해주세요.');
+        if (!workReqForm.companyName.trim()) return showToast('⚠️ [필수] 업체명을 입력해주세요.');
+        if (!workReqForm.periodStart || !workReqForm.periodEnd) return showToast('⚠️ [필수] 작업기간을 입력해주세요.');
+        if (!String(workReqForm.timeStart || '').trim() || !String(workReqForm.timeEnd || '').trim()) {
+          return showToast('⚠️ [필수] 작업시간을 입력해주세요.');
+        }
+        if (!String(w0.name || '').trim() || !String(w0.phone || '').trim()) {
+          return showToast('⚠️ [필수] 현장책임자 성명과 연락처를 입력해주세요.');
+        }
+        if (!String(w1.name || '').trim() || !String(w1.phone || '').trim()) {
+          return showToast('⚠️ [필수] 안전관리자 성명과 연락처를 입력해주세요.');
+        }
+        if (!workReqForm.complianceSigned) return showToast('⚠️ [필수] 준수사항 [확인서명하기]를 눌러주세요.');
+        if (!workReqForm.liabilitySigned) return showToast('⚠️ [필수] 책임사항 [확인서명하기]를 눌러주세요.');
+        if (!workReqForm.agreed) return showToast('⚠️ [필수] 내용 숙지 및 동의에 체크해주세요.');
+        if (!workReqForm.contractorName.trim() || !workReqForm.contractorCeo.trim() || !workReqForm.contractorPhone.trim()) {
+          return showToast('⚠️ [필수] 시공업체(업체명·대표자·전화번호)를 모두 입력해주세요.');
+        }
+        if (!workReqForm.agentName.trim() || !workReqForm.agentPosition.trim() || !workReqForm.agentPhone.trim()) {
+          return showToast('⚠️ [필수] 현장대리인(성명·직책·연락처)을 모두 입력해주세요.');
+        }
+
         const savedItem = { ...workReqForm, id: workReqForm.id || generateId('wr'), date: workReqForm.periodStart || getTodayIso() };
         const exists = workReqList.some((w) => w.id === savedItem.id);
         const nextList = exists ? workReqList.map((w) => (w.id === savedItem.id ? savedItem : w)) : [savedItem, ...workReqList];
@@ -2590,11 +2617,13 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
 
       return (
         <PageShell deviceMode={previewDevice}>
-          <div className="bg-[#1f497d] text-white px-4 py-3 rounded-2xl flex items-center justify-between mb-2.5 shadow">
+          <div className="bg-[#1f497d] text-white px-4 py-3 rounded-2xl flex items-center justify-between mb-2 shadow">
             <span className="text-lg font-black">작업신청서(작성하기)</span>
             <button type="button" onClick={() => setShowWorkNoticeModal(true)} className="bg-amber-400 text-slate-950 font-black text-xs px-3 py-1.5 rounded-full">📢 공지사항</button>
           </div>
-          {/* 감독부서 결재란 */}
+
+          <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5 max-h-[520px] text-xs">
+            {/* 감독부서 결재란 */}
             <table className="w-full border border-slate-400 text-[10px] text-center bg-white">
               <thead>
                 <tr className="bg-sky-100 font-black">
@@ -2613,51 +2642,84 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
               <tbody>
                 <tr className="text-slate-400">
                   <td className="border border-slate-400 bg-slate-50 font-black text-slate-600">서명</td>
-                  <td className="border border-slate-400 py-2">서명</td>
-                  <td className="border border-slate-400 py-2">서명</td>
-                  <td className="border border-slate-400 py-2">서명</td>
-                  <td className="border border-slate-400 py-2">서명</td>
-                  <td className="border border-slate-400 py-2">서명</td>
+                  <td className="border border-slate-400 py-1.5">서명</td>
+                  <td className="border border-slate-400 py-1.5">서명</td>
+                  <td className="border border-slate-400 py-1.5">서명</td>
+                  <td className="border border-slate-400 py-1.5">서명</td>
+                  <td className="border border-slate-400 py-1.5">서명</td>
                 </tr>
               </tbody>
             </table>
-            <div className="text-[10px] font-black text-right text-slate-600">※ 노란색 부분에 작성하여 주세요</div>
-          <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5 max-h-[460px] text-xs">
+            <div className="flex items-center justify-between text-[10px] font-black">
+              <span className="text-red-600">* 표시는 필수 입력 항목입니다.</span>
+              <span className="text-slate-600">※ 노란색 부분에 작성하여 주세요</span>
+            </div>
+
+            {/* 기본 작업정보 */}
             <div className="border-2 border-slate-200 rounded-2xl p-2.5 space-y-2 bg-slate-50">
               <div className="grid grid-cols-2 gap-1.5">
-                <div><div className="font-black mb-0.5">브랜드명</div><input value={workReqForm.brandName} onChange={(e) => setWorkReqForm((p) => ({ ...p, brandName: e.target.value }))} placeholder="예: 설화수" className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" /></div>
-                <div><div className="font-black mb-0.5">작업인원(명)</div><input value={workReqForm.workerCount} onChange={(e) => setWorkReqForm((p) => ({ ...p, workerCount: e.target.value }))} className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold text-center" /></div>
+                <div>
+                  <div className="font-black mb-0.5">브랜드명 <span className="text-red-600">*</span></div>
+                  <input value={workReqForm.brandName} onChange={(e) => setWorkReqForm((p) => ({ ...p, brandName: e.target.value }))} placeholder="예: 설화수" className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" />
+                </div>
+                <div>
+                  <div className="font-black mb-0.5">작업인원(명) <span className="text-red-600">*</span></div>
+                  <input value={workReqForm.workerCount} onChange={(e) => setWorkReqForm((p) => ({ ...p, workerCount: e.target.value }))} className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold text-center" />
+                </div>
               </div>
-              <div><div className="font-black mb-0.5">작업내용</div><input value={workReqForm.workContent} onChange={(e) => setWorkReqForm((p) => ({ ...p, workContent: e.target.value }))} placeholder="매장 조명 보수" className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" /></div>
+              <div>
+                <div className="font-black mb-0.5">작업내용 <span className="text-red-600">*</span></div>
+                <input value={workReqForm.workContent} onChange={(e) => setWorkReqForm((p) => ({ ...p, workContent: e.target.value }))} placeholder="매장 조명 보수" className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" />
+              </div>
               <div className="grid grid-cols-2 gap-1.5">
-                <div><div className="font-black mb-0.5">작업위치(층)</div><input value={workReqForm.workFloor} onChange={(e) => setWorkReqForm((p) => ({ ...p, workFloor: e.target.value }))} className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" /></div>
-                <div><div className="font-black mb-0.5">업체명</div><input value={workReqForm.companyName} onChange={(e) => setWorkReqForm((p) => ({ ...p, companyName: e.target.value }))} placeholder="OO실업" className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" /></div>
+                <div>
+                  <div className="font-black mb-0.5">작업위치(층) <span className="text-red-600">*</span></div>
+                  <input value={workReqForm.workFloor} onChange={(e) => setWorkReqForm((p) => ({ ...p, workFloor: e.target.value }))} placeholder="10층" className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" />
+                </div>
+                <div>
+                  <div className="font-black mb-0.5">업체명 <span className="text-red-600">*</span></div>
+                  <input value={workReqForm.companyName} onChange={(e) => setWorkReqForm((p) => ({ ...p, companyName: e.target.value }))} placeholder="OO실업" className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" />
+                </div>
               </div>
-              <div className="flex items-center gap-1">
-                <input type="date" value={workReqForm.periodStart} onChange={(e) => setWorkReqForm((p) => ({ ...p, periodStart: e.target.value }))} className="flex-1 bg-amber-50 border border-amber-300 rounded-lg px-1 py-1 font-bold min-w-0" />
-                <span>~</span>
-                <input type="date" value={workReqForm.periodEnd} onChange={(e) => setWorkReqForm((p) => ({ ...p, periodEnd: e.target.value }))} className="flex-1 bg-amber-50 border border-amber-300 rounded-lg px-1 py-1 font-bold min-w-0" />
+              <div>
+                <div className="font-black mb-0.5">작업기간 <span className="text-red-600">*</span></div>
+                <div className="flex items-center gap-1">
+                  <input type="date" value={workReqForm.periodStart} onChange={(e) => setWorkReqForm((p) => ({ ...p, periodStart: e.target.value }))} className="flex-1 bg-amber-50 border border-amber-300 rounded-lg px-1 py-1 font-bold min-w-0" />
+                  <span>~</span>
+                  <input type="date" value={workReqForm.periodEnd} onChange={(e) => setWorkReqForm((p) => ({ ...p, periodEnd: e.target.value }))} className="flex-1 bg-amber-50 border border-amber-300 rounded-lg px-1 py-1 font-bold min-w-0" />
+                </div>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="font-black">시간:</span>
+                <span className="font-black">작업시간 <span className="text-red-600">*</span> :</span>
                 <input value={workReqForm.timeStart} onChange={(e) => setWorkReqForm((p) => ({ ...p, timeStart: e.target.value }))} className="w-12 bg-amber-50 border border-amber-300 rounded-lg py-1 text-center font-bold" />시 ~
                 <input value={workReqForm.timeEnd} onChange={(e) => setWorkReqForm((p) => ({ ...p, timeEnd: e.target.value }))} className="w-12 bg-amber-50 border border-amber-300 rounded-lg py-1 text-center font-bold" />시
               </div>
             </div>
 
+            {/* 작업인원명단 및 연락처 */}
             <div className="border-2 border-slate-200 rounded-2xl p-2.5 space-y-1.5">
               <div className="font-black">■ 작업인원명단 및 연락처</div>
-              {workReqForm.workers.map((w, idx) => (
-                <div key={w.role} className="grid grid-cols-[62px_66px_1fr] gap-1 items-center">
-                  <span className="bg-slate-100 py-1 rounded text-center font-black text-[10px]">{w.role}</span>
-                  <input value={w.name} placeholder="성명" onChange={(e) => { const next = [...workReqForm.workers]; next[idx] = { ...next[idx], name: e.target.value }; setWorkReqForm((p) => ({ ...p, workers: next })); }} className="bg-amber-50 border border-amber-300 rounded px-1 py-1 font-bold text-center min-w-0" />
-                  <input value={w.phone} placeholder="010-0000-0000" onChange={(e) => { const next = [...workReqForm.workers]; next[idx] = { ...next[idx], phone: e.target.value }; setWorkReqForm((p) => ({ ...p, workers: next })); }} className="bg-amber-50 border border-amber-300 rounded px-2 py-1 font-bold min-w-0" />
-                </div>
-              ))}
+              {workReqForm.workers.map((w, idx) => {
+                const isReqWorker = idx === 0 || idx === 1;
+                return (
+                  <div key={w.role} className="grid grid-cols-[68px_64px_1fr] gap-1 items-center">
+                    <span className="bg-slate-100 py-1 rounded text-center font-black text-[10px]">
+                      {w.role}{isReqWorker && <span className="text-red-600">*</span>}
+                    </span>
+                    <input value={w.name} placeholder="성명" onChange={(e) => { const next = [...workReqForm.workers]; next[idx] = { ...next[idx], name: e.target.value }; setWorkReqForm((p) => ({ ...p, workers: next })); }} className="bg-amber-50 border border-amber-300 rounded px-1 py-1 font-bold text-center min-w-0" />
+                    <input value={w.phone} placeholder="010-0000-0000" onChange={(e) => { const next = [...workReqForm.workers]; next[idx] = { ...next[idx], phone: e.target.value }; setWorkReqForm((p) => ({ ...p, workers: next })); }} className="bg-amber-50 border border-amber-300 rounded px-2 py-1 font-bold min-w-0" />
+                  </div>
+                );
+              })}
               <input value={workReqForm.etcRequest} onChange={(e) => setWorkReqForm((p) => ({ ...p, etcRequest: e.target.value }))} placeholder="기타 요청사항 (조명 점등, E/L 가동 등)" className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5 font-bold" />
+              <div className="flex items-center gap-1.5">
+                <span className="bg-slate-100 px-2 py-1.5 rounded font-black text-[10px] shrink-0">반출품목</span>
+                <input value={workReqForm.returnItems} onChange={(e) => setWorkReqForm((p) => ({ ...p, returnItems: e.target.value }))} placeholder="일반공구" className="flex-1 bg-amber-50 border border-amber-300 rounded-lg px-2 py-1 font-bold" />
+              </div>
             </div>
 
-           <div className="border-2 border-slate-200 rounded-2xl p-2.5 space-y-2">
+            {/* 용접 및 위험물 작업 (기본 접힘) */}
+            <div className="border-2 border-slate-200 rounded-2xl p-2.5 space-y-2">
               <div className="flex items-center justify-between gap-1">
                 <span className="font-black">■ 용접 및 위험물 작업</span>
                 <div className="flex gap-1">
@@ -2704,44 +2766,117 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
               )}
             </div>
 
-            <div className="border-2 border-slate-200 rounded-2xl p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
+            {/* 준수사항 (①~⑪ 전문 + 하단 안내) */}
+            <div className="border-2 border-slate-200 rounded-2xl p-2.5 space-y-2 bg-white">
+              <div className="flex items-center justify-between gap-1">
                 <span className="font-black">■ 준수사항 <span className="text-red-600">*</span></span>
                 <div className="flex gap-1">
-                  <button type="button" onClick={() => setShowComplianceBox((v) => !v)} className="bg-sky-100 border border-sky-400 px-2 py-0.5 rounded font-black text-[10px]">{showComplianceBox ? '▼' : '▶'}</button>
-                  <button type="button" onClick={() => setWorkReqForm((p) => ({ ...p, complianceSigned: !p.complianceSigned }))} className={`px-2 py-0.5 rounded font-black text-[10px] border ${workReqForm.complianceSigned ? 'bg-emerald-600 text-white' : 'bg-amber-100 border-amber-400'}`}>{workReqForm.complianceSigned ? '✓ 서명완료' : '확인서명'}</button>
+                  <button type="button" onClick={() => setShowComplianceBox((v) => !v)} className="bg-sky-100 border border-sky-400 px-2 py-0.5 rounded font-black text-[10px]">
+                    {showComplianceBox ? '▲접기' : '▼접기/펴기'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWorkReqForm((p) => ({ ...p, complianceSigned: !p.complianceSigned }))}
+                    className={`px-2 py-0.5 rounded font-black text-[10px] border ${
+                      workReqForm.complianceSigned ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-yellow-100 border-amber-400 text-slate-900'
+                    }`}
+                  >
+                    {workReqForm.complianceSigned ? '✓ 서명완료' : <>확인서명하기 <span className="text-red-600">*</span></>}
+                  </button>
                 </div>
               </div>
-              {showComplianceBox && <div className="text-[10px] text-slate-700 bg-slate-50 p-2 rounded-xl border">① 화재 예방 및 소화기 위치 숙지 ② 안전교육 실시 및 책임자 상주 ③ 야간 작업신청서 당일 18시 전 방재실 제출.</div>}
+              {showComplianceBox && (
+                <div className="space-y-1.5 text-[10.5px] leading-relaxed text-slate-900">
+                  <div className="border border-slate-700 p-2 rounded-lg space-y-1 bg-white">
+                    <p>① 화재가 발생되지 않도록 관리감독을 철저히 한다. (소화기, 소화전 위치 및 사용법 숙지)</p>
+                    <p>
+                      ② 현장 공사 책임자는 매일 작업 전 안전교육 (작업자 서명) 실시 후 안전교육일지 (현장관리자에게 제출)
+                      <br />
+                      <span className="pl-2 text-slate-700">※ 안전교육 미 이수자 및 명찰 미 패용 시 공사장 출입 불가, 현장 안전책임자는 상시 상주를 원칙으로 한다.</span>
+                    </p>
+                    <p>③ 현장 안전책임자는 상시 상주를 원칙으로 한다. ※ 부재시 안전책임자(부) 지정</p>
+                    <p>④ 공사장 정리/정돈, 청결 유지 후 작업 진행 (폐자재는 당일공사 종료 후 반출)</p>
+                    <p>⑤ 고소작업 (사다리 작업포함), 천장 작업 등은 안전 및 보건조치(산업안전보건법 준수) 후 작업 진행한다.</p>
+                    <p>⑥ 위험물 (유성페인트, 신나 등) 취급 시 신나는 희석하여 사용량만 반입하고, 남은 양은 외부 지정된 장소에 보관한다. 단, 신나 내부 반입 시 담당부서 협의 후 진행 가능.</p>
+                    <p>⑦ 용접 및 위험물 취급시 별도의 확인 필증을 방재실에서 발급받아 부착해야 한다. 도장작업 병행금지.</p>
+                    <p>⑧ 모든 작업은 사전 협의된 테넌트 시방서에 의거 시공한다. 지정된 장소 외 흡연을 금지한다.</p>
+                    <p>⑨ 작업 시 발생된 폐자재 등은 관련법 (폐기물관리법, 건설폐기물 재활용 촉진 법률)에 의거 운반 및 처리한다.</p>
+                    <p>⑩ 작업자 및 공구 자재의 반입, 출입은 지정된 통로를 이용한다.</p>
+                    <p>⑪ 안전수칙 위반 시 작업의 중지 및 철수를 요구 할 수 있다.</p>
+                  </div>
+                  <div className="bg-slate-200/90 border border-slate-300 p-2 rounded-lg text-[10px] font-bold space-y-0.5 text-slate-900">
+                    <p>※ 작업 신청서 야간 작업은 <span className="text-red-600 font-black">당일 18시까지 최종 방재실에 제출</span> 하여야 한다. (주간 작업은 2시간 전, 휴점일은 하루 전 18시까지)</p>
+                    <p className="pl-2">FAX제출시 작업신청서 3장 모두 같은 직인 날인된 것만 인정된다. (발주책임자 확인) 긴급 작업시 담당자 협의 후 진행한다.</p>
+                    <p className="pl-2">QR코드를 접속하여, 작성한 자료에 서명(날인)하여야 작업신청이 인정됩니다.</p>
+                  </div>
+                </div>
+              )}
 
-              <div className="flex items-center justify-between">
-                <span className="font-black">■ 책임사항</span>
+              {/* 책임사항 (전문) */}
+              <div className="flex items-center justify-between gap-1 pt-1">
+                <span className="font-black">■ 책임사항 <span className="text-red-600">*</span></span>
                 <div className="flex gap-1">
-                  <button type="button" onClick={() => setShowLiabilityBox((v) => !v)} className="bg-sky-100 border border-sky-400 px-2 py-0.5 rounded font-black text-[10px]">{showLiabilityBox ? '▼' : '▶'}</button>
-                  <button type="button" onClick={() => setWorkReqForm((p) => ({ ...p, liabilitySigned: !p.liabilitySigned }))} className={`px-2 py-0.5 rounded font-black text-[10px] border ${workReqForm.liabilitySigned ? 'bg-emerald-600 text-white' : 'bg-amber-100 border-amber-400'}`}>{workReqForm.liabilitySigned ? '✓ 서명완료' : '확인서명'}</button>
+                  <button type="button" onClick={() => setShowLiabilityBox((v) => !v)} className="bg-sky-100 border border-sky-400 px-2 py-0.5 rounded font-black text-[10px]">
+                    {showLiabilityBox ? '▲접기' : '▼접기/펴기'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWorkReqForm((p) => ({ ...p, liabilitySigned: !p.liabilitySigned }))}
+                    className={`px-2 py-0.5 rounded font-black text-[10px] border ${
+                      workReqForm.liabilitySigned ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-yellow-100 border-amber-400 text-slate-900'
+                    }`}
+                  >
+                    {workReqForm.liabilitySigned ? '✓ 서명완료' : <>확인서명하기 <span className="text-red-600">*</span></>}
+                  </button>
                 </div>
               </div>
-              {showLiabilityBox && <div className="text-[10px] text-slate-700 bg-slate-50 p-2 rounded-xl border">작업 중 발생하는 인명사고·화재·시설물 파손에 대한 민·형사상 책임은 시공업체 및 신청인이 전액 부담합니다.</div>}
+              {showLiabilityBox && (
+                <div className="border border-slate-700 p-2 rounded-lg bg-white text-[10.5px] font-black leading-relaxed text-slate-900">
+                  시설안전 담당의 안전수칙 위반사항 적발 및 시정요청에도 안전수칙 불이행으로 인한 사고 발생시 현장업체 관리자 및 발주부서 담당자는 모든 관리상의 민,형사상 책임 발생합니다. 업체 현장관리자와 발주부서 요청으로 추후 작업 진행 중 안전수칙 불이행 및 관리 미흡으로 인한 사고 발생시 작업을 요청한 공사 담당은{' '}
+                  <span className="text-red-600">산업안전보건법 및 중대재해처벌법 위반사항에 대한 법적 책임과 귀책사유가 발생</span> 될 수 있습니다.
+                </div>
+              )}
 
-              <label className="flex items-center justify-between bg-amber-50 border border-amber-300 rounded-xl px-2.5 py-1.5 font-black text-[11px] cursor-pointer">
+              {/* 동의 체크 */}
+              <label className="flex items-center justify-between bg-amber-50 border-2 border-amber-300 rounded-xl px-2.5 py-2 font-black text-[11px] cursor-pointer">
                 <span>내용을 숙지하고, 위 사항에 모두 동의합니다.</span>
-                <span className="flex items-center gap-1 text-blue-700">
+                <span className="flex items-center gap-1 text-blue-700 shrink-0">
                   <input type="checkbox" checked={workReqForm.agreed} onChange={(e) => setWorkReqForm((p) => ({ ...p, agreed: e.target.checked }))} className="w-4 h-4 accent-blue-600" />
-                  동의
+                  동의 <span className="text-red-600">*</span>
                 </span>
               </label>
+
+              {/* 시공업체 & 현장대리인 */}
               <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
-                <div className="border rounded-xl p-1.5 bg-slate-50 space-y-1">
-                  <div className="font-black text-center bg-slate-700 text-white rounded py-0.5">시공업체</div>
-                  <input value={workReqForm.contractorName} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorName: e.target.value }))} placeholder="업체명" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
-                  <input value={workReqForm.contractorCeo} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorCeo: e.target.value }))} placeholder="대표자" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
-                  <input value={workReqForm.contractorPhone} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorPhone: e.target.value }))} placeholder="전화번호" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                <div className="border-2 border-slate-300 rounded-xl p-1.5 bg-slate-50 space-y-1">
+                  <div className="font-black text-center bg-slate-700 text-white rounded py-0.5">시공업체 <span className="text-red-300">*</span></div>
+                  <div>
+                    <div className="text-[10px] font-black text-slate-700">업체명 <span className="text-red-600">*</span></div>
+                    <input value={workReqForm.contractorName} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorName: e.target.value }))} placeholder="업체명" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-black text-slate-700">대표자 <span className="text-red-600">*</span></div>
+                    <input value={workReqForm.contractorCeo} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorCeo: e.target.value }))} placeholder="홍길동" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-black text-slate-700">전화번호 <span className="text-red-600">*</span></div>
+                    <input value={workReqForm.contractorPhone} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorPhone: e.target.value }))} placeholder="010-0000-1234" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  </div>
                 </div>
-                <div className="border rounded-xl p-1.5 bg-slate-50 space-y-1">
-                  <div className="font-black text-center bg-slate-700 text-white rounded py-0.5">현장대리인</div>
-                  <input value={workReqForm.agentName} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentName: e.target.value }))} placeholder="성명" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
-                  <input value={workReqForm.agentPosition} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentPosition: e.target.value }))} placeholder="직책" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
-                  <input value={workReqForm.agentPhone} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentPhone: e.target.value }))} placeholder="연락처" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                <div className="border-2 border-slate-300 rounded-xl p-1.5 bg-slate-50 space-y-1">
+                  <div className="font-black text-center bg-slate-700 text-white rounded py-0.5">현장대리인 <span className="text-red-300">*</span></div>
+                  <div>
+                    <div className="text-[10px] font-black text-slate-700">성명 <span className="text-red-600">*</span></div>
+                    <input value={workReqForm.agentName} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentName: e.target.value }))} placeholder="홍길동" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-black text-slate-700">직책 <span className="text-red-600">*</span></div>
+                    <input value={workReqForm.agentPosition} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentPosition: e.target.value }))} placeholder="팀장" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-black text-slate-700">연락처 <span className="text-red-600">*</span></div>
+                    <input value={workReqForm.agentPhone} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentPhone: e.target.value }))} placeholder="010-0000-1234" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  </div>
                 </div>
               </div>
             </div>
