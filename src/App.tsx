@@ -164,7 +164,7 @@ if (isValidFirebaseConfig(initialFirebaseConfig)) {
 }
 
 const APP_ID = rawEnvAppId;
-const CURRENT_BUILD_VERSION = 'v11.5.0';
+const CURRENT_BUILD_VERSION = 'v11.6.0';
 const CURRENT_BUILD_TITLE = '수광비 21~27P·엑셀 붙여넣기·야간보안 알람·코드잠금 반영';
 const WORKREQ_DIRECT_URL = 'https://bms-manage.vercel.app/?form=workreq#workreq';
 
@@ -599,10 +599,10 @@ const DEFAULT_UTILITY_DATA = [
 const UTILITY_YEARS = ['2024', '2025', '2026'];
 const UTILITY_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const UTILITY_CATEGORIES = [
-  { key: 'elec', page: 22, num: '1', label: '전기', usageTitle: '1. 전기사용량 (KW)', costTitle: '1-2. 전기료 (원)', unit: 'KW' },
-  { key: 'chiller', page: 23, num: '2', label: '냉온수기', usageTitle: '2. 냉온수기 (㎥)', costTitle: '2-1. 냉온수 가스 (원)', unit: '㎥' },
-  { key: 'gas', page: 24, num: '3', label: '가스', usageTitle: '3. 가스 (㎥)', costTitle: '3-1. 가스 (원)', unit: '㎥' },
-  { key: 'water', page: 25, num: '4', label: '상하수도', usageTitle: '4. 상하수도 (㎥)', costTitle: '4-1. 상하수도 비용 (원)', unit: '㎥' }
+  { key: 'elec', page: 22, num: '1', label: '전기', usageTitle: '1. 전기사용량 (KW)', costTitle: '1-2. 전기료 (원)', unitPriceTitle: '1-3. 전기 KW당 단가 (원)', unit: 'KW', priceDecimals: 2 },
+  { key: 'chiller', page: 23, num: '2', label: '냉온수기', usageTitle: '2. 냉온수기 (㎥)', costTitle: '2-1. 냉온수 가스 (원)', unitPriceTitle: '2-3. 냉온수 (㎥)단위당 단가 (원)', unit: '㎥', priceDecimals: 0 },
+  { key: 'gas', page: 24, num: '3', label: '가스', usageTitle: '3. 가스 (㎥)', costTitle: '3-1. 가스 (원)', unitPriceTitle: '3-3. 가스 (㎥)단위당 단가 (원)', unit: '㎥', priceDecimals: 0 },
+  { key: 'water', page: 25, num: '4', label: '상하수도', usageTitle: '4. 상하수도 (㎥)', costTitle: '4-1. 상하수도 비용 (원)', unitPriceTitle: '4-3. 상하수도 (㎥)단위당 단가 (원)', unit: '㎥', priceDecimals: 0 }
 ];
 
 const empty12 = () => Array(12).fill(null);
@@ -644,6 +644,42 @@ const DEFAULT_UTILITY_BOOK = {
 
 // 합계·평균 자동계산 (#DIV/0! 방지)
 const calcColStats = (arr = []) => {
+  // 단위당 단가 자동계산 (월별: 비용 ÷ 사용량 / 연간 합계·평균: 가중평균 단가)
+const calcUnitPriceValue = (costVal, usageVal) => {
+  if (costVal === null || costVal === undefined || costVal === '') return null;
+  if (usageVal === null || usageVal === undefined || usageVal === '') return null;
+  const c = Number(costVal);
+  const u = Number(usageVal);
+  if (!Number.isFinite(c) || !Number.isFinite(u) || u <= 0) return null;
+  return c / u;
+};
+
+const calcAnnualUnitPrice = (costArr = [], usageArr = []) => {
+  let sumC = 0;
+  let sumU = 0;
+  for (let i = 0; i < 12; i++) {
+    const c = costArr[i];
+    const u = usageArr[i];
+    if (c !== null && c !== undefined && c !== '' && u !== null && u !== undefined && u !== '') {
+      const cn = Number(c);
+      const un = Number(u);
+      if (Number.isFinite(cn) && Number.isFinite(un) && un > 0) {
+        sumC += cn;
+        sumU += un;
+      }
+    }
+  }
+  return sumU > 0 ? sumC / sumU : null;
+};
+
+const formatUnitPrice = (val, decimals = 0) => {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return '-';
+  const num = Number(val);
+  if (decimals > 0) {
+    return num.toLocaleString('ko-KR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  }
+  return Math.round(num).toLocaleString('ko-KR');
+};
   const nums = arr.filter((v) => v !== null && v !== '' && Number.isFinite(Number(v))).map(Number);
   if (!nums.length) return { sum: null, avg: null };
   const sum = nums.reduce((a, b) => a + b, 0);
@@ -1176,6 +1212,10 @@ export default function App() {
   const [an2MonthStart, setAn2MonthStart] = useState(1);
   const [an2MonthEnd, setAn2MonthEnd] = useState(4);
   const [an2Category, setAn2Category] = useState('elec');
+  const [an3Category, setAn3Category] = useState('elec');
+  const [an3Metric, setAn3Metric] = useState('usage'); // 'usage' | 'cost' | 'unitPrice'
+  const [showAvgLines, setShowAvgLines] = useState(true); // 평균선 표시/숨기기
+  const [selectedGraphMonth, setSelectedGraphMonth] = useState(null);
 
   // 야간보안 점검 알람 & 빨간 배지 상태
   const [nightAlarmConfig, setNightAlarmConfig] = useState({
@@ -1914,6 +1954,7 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
     { step: '5-4', label: '수광비(상하수도)', p: 25 },
     { step: '5-5', label: '수광비 분석(1)', p: 26 },
     { step: '5-6', label: '수광비 분석(2)', p: 27 }
+    { step: '5-7', label: '수광비 분석(3) 그래프', p: 28 }
   ];
 
   // 앱 하단 공통 바
@@ -3625,6 +3666,53 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
                 </tr>
               ))}
             </tbody>
+         </table>
+        </div>
+      );
+
+      // 단위당 단가표 (비용 ÷ 사용량 실시간 자동계산)
+      const renderUnitPriceTable = () => (
+        <div className="border-2 border-indigo-300 rounded-2xl overflow-hidden bg-white">
+          <div className="bg-indigo-50 px-2.5 py-1.5 flex items-center justify-between border-b border-indigo-200">
+            <span className="text-[11px] font-black text-indigo-900">{cat.unitPriceTitle}</span>
+            <span className="bg-indigo-600 text-white text-[9.5px] font-black px-2 py-0.5 rounded-md">자동계산 (비용÷사용량)</span>
+          </div>
+          <table className="w-full text-[10px] text-center border-collapse">
+            <thead>
+              <tr className="bg-sky-200 font-black">
+                <th className="border p-1 w-10">월별</th>
+                {UTILITY_YEARS.map((y) => <th key={y} className="border p-1">{y}년</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="bg-amber-50 font-black">
+                <td className="border p-1">합계</td>
+                {UTILITY_YEARS.map((y) => {
+                  const val = calcAnnualUnitPrice(catData.cost[y], catData.usage[y]);
+                  return <td key={y} className="border p-1 text-right pr-1.5">{formatUnitPrice(val, cat.priceDecimals)}</td>;
+                })}
+              </tr>
+              <tr className="bg-yellow-300 font-black">
+                <td className="border p-1">평균</td>
+                {UTILITY_YEARS.map((y) => {
+                  const val = calcAnnualUnitPrice(catData.cost[y], catData.usage[y]);
+                  return <td key={y} className="border p-1 text-right pr-1.5">{formatUnitPrice(val, cat.priceDecimals)}</td>;
+                })}
+              </tr>
+              {UTILITY_MONTHS.map((m, mIdx) => (
+                <tr key={m} className="border-b">
+                  <td className="border p-1 font-black bg-slate-50">{m}월</td>
+                  {UTILITY_YEARS.map((y) => {
+                    const val = calcUnitPriceValue(catData.cost[y][mIdx], catData.usage[y][mIdx]);
+                    return (
+                      <td key={y} className="border px-1.5 py-1 text-right font-black text-slate-800 bg-slate-50/40">
+                        {formatUnitPrice(val, cat.priceDecimals)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
           </table>
         </div>
       );
@@ -3658,6 +3746,7 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
           <div className="flex-1 overflow-y-auto space-y-3 max-h-[430px] pr-0.5 mb-2.5">
             {renderUtilityTable('usage', cat.usageTitle)}
             {renderUtilityTable('cost', cat.costTitle)}
+            {renderUnitPriceTable()}
           </div>
           <div className="flex gap-3">
             <button type="button" onClick={() => setPage(21)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
@@ -4405,7 +4494,7 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
                   onClick={() => setPreviewEngine('react')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-black ${previewEngine === 'react' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'}`}
                 >
-                  실시간 React 앱 (1P~27P)
+                  실시간 React 앱 (1P~28P)
                 </button>
                 <button
                   type="button"
