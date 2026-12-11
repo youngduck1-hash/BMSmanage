@@ -644,7 +644,13 @@ const DEFAULT_UTILITY_BOOK = {
 
 // 합계·평균 자동계산 (#DIV/0! 방지)
 const calcColStats = (arr = []) => {
-  // 단위당 단가 자동계산 (월별: 비용 ÷ 사용량 / 연간 합계·평균: 가중평균 단가)
+  const nums = arr.filter((v) => v !== null && v !== '' && Number.isFinite(Number(v))).map(Number);
+  if (!nums.length) return { sum: null, avg: null };
+  const sum = nums.reduce((a, b) => a + b, 0);
+  return { sum, avg: Math.round(sum / nums.length) };
+};
+
+// 단위당 단가 자동계산 (월별: 비용 ÷ 사용량 / 연간 합계·평균: 가중평균 단가)
 const calcUnitPriceValue = (costVal, usageVal) => {
   if (costVal === null || costVal === undefined || costVal === '') return null;
   if (usageVal === null || usageVal === undefined || usageVal === '') return null;
@@ -679,11 +685,6 @@ const formatUnitPrice = (val, decimals = 0) => {
     return num.toLocaleString('ko-KR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   }
   return Math.round(num).toLocaleString('ko-KR');
-};
-  const nums = arr.filter((v) => v !== null && v !== '' && Number.isFinite(Number(v))).map(Number);
-  if (!nums.length) return { sum: null, avg: null };
-  const sum = nums.reduce((a, b) => a + b, 0);
-  return { sum, avg: Math.round(sum / nums.length) };
 };
 
 // 엑셀 복사(TSV/CSV) → 수광비 테이블 자동 반영 파서
@@ -1988,7 +1989,7 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
     { step: '5-3', label: '수광비(가스)', p: 24 },
     { step: '5-4', label: '수광비(상하수도)', p: 25 },
     { step: '5-5', label: '수광비 분석(1)', p: 26 },
-    { step: '5-6', label: '수광비 분석(2)', p: 27 }
+    { step: '5-6', label: '수광비 분석(2)', p: 27 },
     { step: '5-7', label: '수광비 분석(3) 그래프', p: 28 }
   ];
 
