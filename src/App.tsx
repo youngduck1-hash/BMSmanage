@@ -2986,43 +2986,298 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
       );
     }
 
-    // --- PAGE 16: 작업신청서 (출력용) ---
+  // --- PAGE 16: 작업신청서 (출력용 - 양식 전문 반영) ---
     if (page === 16) {
       const cur = workReqList.find((w) => w.id === selectedWorkReqId) || workReqList[0] || workReqForm;
+      const wInfo = cur.welding || {};
+      const oInfo = cur.oil || {};
+      const hasWeldingOrOil = Boolean(
+        wInfo.o2Qty || wInfo.elecKw || wInfo.argonKw || oInfo.paintQty || oInfo.thinnerQty || oInfo.etcQty
+      );
+      const workersList = toArray(cur.workers);
+
       const exportSingleWr = (mode) => {
-        const wHtml = toArray(cur.workers).filter((w) => w.name || w.phone).map((w) => `<tr><td>${w.role}</td><td>${w.name}</td><td>${w.phone}</td></tr>`).join('');
+        const workersRowsHtml = workersList
+          .map(
+            (w) =>
+              `<tr><td style="background:#f8fafc;font-weight:900;">${w.role || ''}</td><td>${w.name || '-'}</td><td>${w.phone || '-'}</td></tr>`
+          )
+          .join('');
+
+        const weldingHtml = hasWeldingOrOil
+          ? `<div style="display:flex;gap:8px;margin-top:4px;">
+              <table style="flex:1;font-size:10.5px;">
+                <thead><tr><th colspan="3">1. 용접기</th></tr><tr><th>품목</th><th>수량</th><th>보관장소</th></tr></thead>
+                <tbody>
+                  <tr><td>산소</td><td>${wInfo.o2Qty ? `${wInfo.o2Qty} set` : '-'}</td><td>${wInfo.o2Loc || '-'}</td></tr>
+                  <tr><td>전기</td><td>${wInfo.elecKw ? `${wInfo.elecKw} Kw / ${wInfo.elecCnt || '1'}대` : '-'}</td><td>${wInfo.elecLoc || '-'}</td></tr>
+                  <tr><td>알곤</td><td>${wInfo.argonKw ? `${wInfo.argonKw} Kw / ${wInfo.argonCnt || '1'}대` : '-'}</td><td>${wInfo.argonLoc || '-'}</td></tr>
+                </tbody>
+              </table>
+              <table style="flex:1;font-size:10.5px;">
+                <thead><tr><th colspan="3">2. 유성 (위험물)</th></tr><tr><th>품목</th><th>수량</th><th>보관장소</th></tr></thead>
+                <tbody>
+                  <tr><td>페인트</td><td>${oInfo.paintQty ? `${oInfo.paintQty} ℓ` : '-'}</td><td>${oInfo.paintLoc || '-'}</td></tr>
+                  <tr><td>신나</td><td>${oInfo.thinnerQty ? `${oInfo.thinnerQty} ℓ` : '-'}</td><td>${oInfo.thinnerLoc || '-'}</td></tr>
+                  <tr><td>기타</td><td>${oInfo.etcQty || '-'}</td><td>${oInfo.etcLoc || '-'}</td></tr>
+                </tbody>
+              </table>
+            </div>`
+          : `<div style="border:1px solid #64748b;padding:5px 8px;font-size:11px;text-align:center;background:#f8fafc;margin-top:4px;"><b>해당 없음</b></div>`;
+
+        const printBody = `
+          <div style="max-width:780px;margin:0 auto;font-size:11px;line-height:1.45;">
+            <div style="background:#0f172a;color:#fff;font-size:20px;font-weight:900;letter-spacing:10px;text-align:center;padding:8px 0;margin-bottom:8px;">작 업 신 청 서</div>
+
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:6px;">
+              <div style="font-size:11px;font-weight:900;color:#1e293b;">${branchName} 방재실 / 시설관리팀 (작성일: ${cur.date || getTodayIso()})</div>
+              <table style="width:410px;font-size:10px;">
+                <thead>
+                  <tr><th rowspan="2" style="width:36px;">감독<br/>부서</th><th colspan="2">발주</th><th colspan="3">합의</th></tr>
+                  <tr><th>층관리자</th><th>지원실장</th><th>시설소장</th><th>보안소장</th><th>총무팀장</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td style="background:#f8fafc;font-weight:900;">서명</td><td style="height:28px;color:#94a3b8;">서명</td><td style="color:#94a3b8;">서명</td><td style="color:#94a3b8;">서명</td><td style="color:#94a3b8;">서명</td><td style="color:#94a3b8;">서명</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <table style="font-size:11px;margin-bottom:6px;">
+              <tbody>
+                <tr>
+                  <th style="width:13%;">브랜드명</th><td style="width:22%;font-weight:900;">${cur.brandName || '-'}</td>
+                  <th style="width:13%;">작업내용</th><td style="width:27%;font-weight:900;">${cur.workContent || '-'}</td>
+                  <th style="width:13%;">작업인원</th><td style="width:12%;font-weight:900;">${cur.workerCount || '0'} 명</td>
+                </tr>
+                <tr>
+                  <th>작업위치</th><td style="font-weight:900;">${cur.workFloor || '-'}</td>
+                  <th>작업기간</th><td>${cur.periodStart || '-'} ~ ${cur.periodEnd || '-'}</td>
+                  <th>작업시간</th><td style="font-weight:900;">${cur.timeStart || '-'}시 ~ ${cur.timeEnd || '-'}시</td>
+                </tr>
+                <tr>
+                  <th>업체명</th><td colspan="2" style="font-weight:900;">${cur.companyName || '-'}</td>
+                  <th>반출품목</th><td colspan="2">${cur.returnItems || '-'}</td>
+                </tr>
+                <tr>
+                  <th>기타(요청사항)</th><td colspan="5" style="text-align:left;padding-left:8px;font-weight:900;color:#1d4ed8;">${cur.etcRequest || '-'}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div style="font-weight:900;margin:6px 0 3px;">■ 작업인원명단 및 연락처</div>
+            <table style="font-size:10.5px;margin-bottom:6px;">
+              <thead><tr><th style="width:24%;">구분</th><th style="width:26%;">성명</th><th style="width:50%;">연락처</th></tr></thead>
+              <tbody>${workersRowsHtml || '<tr><td colspan="3">미기재</td></tr>'}</tbody>
+            </table>
+
+            <div style="font-weight:900;margin:6px 0 2px;">■ 용접 및 위험물 작업</div>
+            ${weldingHtml}
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 3px;">
+              <span style="font-weight:900;">■ 준수사항</span>
+              <span style="font-weight:900;padding:2px 8px;border:1px solid #334155;background:${cur.complianceSigned ? '#dcfce7' : '#fef9c3'};">
+                확인서명: ${cur.complianceSigned ? '☑ 서명완료' : '☐ 미서명'}
+              </span>
+            </div>
+            <div style="border:1.5px solid #1e293b;padding:6px 8px;font-size:10px;line-height:1.42;text-align:left;">
+              <div>① 화재가 발생되지 않도록 관리감독을 철저히 한다. (소화기, 소화전 위치 및 사용법 숙지)</div>
+              <div>② 현장 공사 책임자는 매일 작업 전 안전교육 (작업자 서명) 실시 후 안전교육일지 (현장관리자에게 제출)<br/><span style="padding-left:12px;">※ 안전교육 미 이수자 및 명찰 미 패용 시 공사장 출입 불가, 현장 안전책임자는 상시 상주를 원칙으로 한다.</span></div>
+              <div>③ 현장 안전책임자는 상시 상주를 원칙으로 한다. ※ 부재시 안전책임자(부) 지정</div>
+              <div>④ 공사장 정리/정돈, 청결 유지 후 작업 진행 (폐자재는 당일공사 종료 후 반출)</div>
+              <div>⑤ 고소작업 (사다리 작업포함), 천장 작업 등은 안전 및 보건조치(산업안전보건법 준수) 후 작업 진행한다.</div>
+              <div>⑥ 위험물 (유성페인트, 신나 등) 취급 시 신나는 희석하여 사용량만 반입하고, 남은 양은 외부 지정된 장소에 보관한다. 단, 신나 내부 반입 시 담당부서 협의 후 진행 가능.</div>
+              <div>⑦ 용접 및 위험물 취급시 별도의 확인 필증을 방재실에서 발급받아 부착해야 한다. 도장작업 병행금지.</div>
+              <div>⑧ 모든 작업은 사전 협의된 테넌트 시방서에 의거 시공한다. 지정된 장소 외 흡연을 금지한다.</div>
+              <div>⑨ 작업 시 발생된 폐자재 등은 관련법 (폐기물관리법, 건설폐기물 재활용 촉진 법률)에 의거 운반 및 처리한다.</div>
+              <div>⑩ 작업자 및 공구 자재의 반입, 출입은 지정된 통로를 이용한다.</div>
+              <div>⑪ 안전수칙 위반 시 작업의 중지 및 철수를 요구 할 수 있다.</div>
+            </div>
+            <div style="background:#e2e8f0;border:1px solid #94a3b8;padding:5px 8px;font-size:9.8px;font-weight:700;text-align:left;margin-top:3px;">
+              <div>※ 작업 신청서 야간 작업은 <span style="color:#dc2626;font-weight:900;">당일 18시까지 최종 방재실에 제출</span> 하여야 한다. (주간 작업은 2시간 전, 휴점일은 하루 전 18시까지)</div>
+              <div style="padding-left:10px;">FAX제출시 작업신청서 3장 모두 같은 직인 날인된 것만 인정된다. (발주책임자 확인) 긴급 작업시 담당자 협의 후 진행한다.</div>
+              <div style="padding-left:10px;">QR코드를 접속하여, 작성한 자료에 서명(날인)하여야 작업신청이 인정됩니다.</div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 3px;">
+              <span style="font-weight:900;">■ 책임사항</span>
+              <span style="font-weight:900;padding:2px 8px;border:1px solid #334155;background:${cur.liabilitySigned ? '#dcfce7' : '#fef9c3'};">
+                확인서명: ${cur.liabilitySigned ? '☑ 서명완료' : '☐ 미서명'}
+              </span>
+            </div>
+            <div style="border:1.5px solid #1e293b;padding:6px 8px;font-size:10px;font-weight:900;line-height:1.45;text-align:left;">
+              시설안전 담당의 안전수칙 위반사항 적발 및 시정요청에도 안전수칙 불이행으로 인한 사고 발생시 현장업체 관리자 및 발주부서 담당자는 모든 관리상의 민,형사상 책임 발생합니다. 업체 현장관리자와 발주부서 요청으로 추후 작업 진행 중 안전수칙 불이행 및 관리 미흡으로 인한 사고 발생시 작업을 요청한 공사 담당은 <span style="color:#dc2626;">산업안전보건법 및 중대재해처벌법 위반사항에 대한 법적 책임과 귀책사유가 발생</span> 될 수 있습니다.
+            </div>
+
+            <div style="text-align:center;font-weight:900;font-size:11.5px;margin:8px 0;padding:5px;background:#fef9c3;border:1px solid #ca8a04;">
+              내용을 숙지하고, 위 사항에 모두 동의합니다. &nbsp;&nbsp; ${cur.agreed ? '☑ 동의함' : '☐ 미동의'}
+            </div>
+
+            <div style="display:flex;gap:10px;margin-top:6px;">
+              <table style="flex:1;font-size:10.5px;">
+                <tbody>
+                  <tr><th rowspan="3" style="width:52px;background:#334155;color:#fff;">시공<br/>업체</th><th style="width:62px;">업체명</th><td style="font-weight:900;">${cur.contractorName || '-'}</td></tr>
+                  <tr><th>대표자</th><td style="font-weight:900;">${cur.contractorCeo || '-'} (인)</td></tr>
+                  <tr><th>전화번호</th><td>${cur.contractorPhone || '-'}</td></tr>
+                </tbody>
+              </table>
+              <table style="flex:1;font-size:10.5px;">
+                <tbody>
+                  <tr><th rowspan="3" style="width:52px;background:#334155;color:#fff;">현장<br/>대리인</th><th style="width:62px;">성명</th><td style="font-weight:900;">${cur.agentName || '-'} (인)</td></tr>
+                  <tr><th>직책</th><td>${cur.agentPosition || '-'}</td></tr>
+                  <tr><th>연락처</th><td>${cur.agentPhone || '-'}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+
         exportHtmlReport(
           mode,
-          `작업신청서_${cur.brandName || '문서'}_${cur.date}.html`,
-          `(${branchName}) 야간 작업신청서`,
-          `<h2>(${branchName}) 야간 작업신청서</h2><table><tr><th>브랜드명</th><td><b>${cur.brandName}</b></td><th>위치</th><td>${cur.workFloor}</td></tr><tr><th>작업기간</th><td>${cur.periodStart}~${cur.periodEnd}</td><th>시간</th><td>${cur.timeStart}~${cur.timeEnd}시</td></tr><tr><th>업체명</th><td>${cur.companyName || '-'}</td><th>인원</th><td>${cur.workerCount}명</td></tr><tr><th>작업내용</th><td colspan="3">${cur.workContent}</td></tr><tr><th>요청사항</th><td colspan="3">${cur.etcRequest || '-'}</td></tr></table><h3 style="margin:10px 0 6px;">작업자 명단</h3><table><thead><tr><th>구분</th><th>성명</th><th>연락처</th></tr></thead><tbody>${wHtml || '<tr><td colspan="3">미기재</td></tr>'}</tbody></table>`
+          `작업신청서_${cur.brandName || '문서'}_${cur.date || getTodayIso()}.html`,
+          `(${branchName}) 작업신청서`,
+          printBody
         );
       };
 
       return (
         <PageShell deviceMode={previewDevice}>
           <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2.5 shadow">작업신청서 (출력용)</div>
-          <div className="flex-1 overflow-y-auto border-2 border-slate-300 rounded-2xl p-3 bg-white text-[11px] space-y-2.5 max-h-[430px]">
-            <div className="flex items-start justify-between border-b-2 border-slate-800 pb-2">
-              <div><div className="text-base font-black">야간 작업신청서</div><div className="text-[10px] font-bold text-slate-500">{branchName} 방재실 / 시설관리팀</div></div>
-              <table className="border border-slate-700 text-[9px] text-center">
-                <thead><tr className="bg-slate-100"><th className="border border-slate-700 px-2">담당</th><th className="border border-slate-700 px-2">팀장</th><th className="border border-slate-700 px-2">점장</th></tr></thead>
-                <tbody><tr><td className="border border-slate-700 h-7"></td><td className="border border-slate-700"></td><td className="border border-slate-700"></td></tr></tbody>
-              </table>
-            </div>
-            <table className="w-full border border-slate-400">
+          <div className="flex-1 overflow-y-auto border-2 border-slate-300 rounded-2xl p-2.5 bg-white text-[10.5px] space-y-2 max-h-[460px]">
+            {/* 제목 & 감독부서 결재란 */}
+            <div className="bg-slate-900 text-white text-center font-black py-1.5 rounded-lg tracking-[0.4em] text-xs">작업신청서</div>
+            <table className="w-full border border-slate-500 text-[9px] text-center">
+              <thead>
+                <tr className="bg-sky-100 font-black">
+                  <th rowSpan={2} className="border border-slate-500 w-9">감독<br />부서</th>
+                  <th colSpan={2} className="border border-slate-500 py-0.5">발주</th>
+                  <th colSpan={3} className="border border-slate-500 py-0.5">합의</th>
+                </tr>
+                <tr className="bg-sky-50 font-bold">
+                  <th className="border border-slate-500 py-0.5">층관리자</th>
+                  <th className="border border-slate-500 py-0.5">지원실장</th>
+                  <th className="border border-slate-500 py-0.5">시설소장</th>
+                  <th className="border border-slate-500 py-0.5">보안소장</th>
+                  <th className="border border-slate-500 py-0.5">총무팀장</th>
+                </tr>
+              </thead>
               <tbody>
-                <tr><th className="bg-slate-100 border p-1.5 w-16">브랜드</th><td className="border p-1.5 font-black">{cur.brandName}</td><th className="bg-slate-100 border p-1.5 w-12">위치</th><td className="border p-1.5">{cur.workFloor}</td></tr>
-                <tr><th className="bg-slate-100 border p-1.5">기간</th><td className="border p-1.5">{formatShortDate(cur.periodStart)}~{formatShortDate(cur.periodEnd)}</td><th className="bg-slate-100 border p-1.5">시간</th><td className="border p-1.5 font-bold">{cur.timeStart}~{cur.timeEnd}시</td></tr>
-                <tr><th className="bg-slate-100 border p-1.5">작업내용</th><td colSpan={3} className="border p-1.5 font-bold">{cur.workContent}</td></tr>
-                <tr><th className="bg-slate-100 border p-1.5">요청사항</th><td colSpan={3} className="border p-1.5 text-blue-700 font-bold">{cur.etcRequest || '-'}</td></tr>
+                <tr className="text-slate-400">
+                  <td className="border border-slate-500 bg-slate-50 font-black text-slate-700">서명</td>
+                  <td className="border border-slate-500 h-6">서명</td>
+                  <td className="border border-slate-500">서명</td>
+                  <td className="border border-slate-500">서명</td>
+                  <td className="border border-slate-500">서명</td>
+                  <td className="border border-slate-500">서명</td>
+                </tr>
               </tbody>
             </table>
-            <div className="bg-slate-50 border rounded-xl p-2 flex justify-between font-black">
-              <span>준수사항: {cur.complianceSigned ? '✅ 서명완료' : '⬜ 미서명'}</span>
-              <span>책임사항: {cur.liabilitySigned ? '✅ 서명완료' : '⬜ 미서명'}</span>
+
+            {/* 기본 정보 */}
+            <table className="w-full border border-slate-400">
+              <tbody>
+                <tr><th className="bg-slate-100 border p-1 w-14">브랜드</th><td className="border p-1 font-black">{cur.brandName || '-'}</td><th className="bg-slate-100 border p-1 w-12">인원</th><td className="border p-1 font-bold">{cur.workerCount || '0'}명</td></tr>
+                <tr><th className="bg-slate-100 border p-1">위치</th><td className="border p-1 font-bold">{cur.workFloor || '-'}</td><th className="bg-slate-100 border p-1">업체명</th><td className="border p-1 font-bold">{cur.companyName || '-'}</td></tr>
+                <tr><th className="bg-slate-100 border p-1">기간</th><td className="border p-1">{formatShortDate(cur.periodStart)}~{formatShortDate(cur.periodEnd)}</td><th className="bg-slate-100 border p-1">시간</th><td className="border p-1 font-bold">{cur.timeStart}~{cur.timeEnd}시</td></tr>
+                <tr><th className="bg-slate-100 border p-1">작업내용</th><td colSpan={3} className="border p-1 font-bold">{cur.workContent || '-'}</td></tr>
+                <tr><th className="bg-slate-100 border p-1">요청사항</th><td colSpan={3} className="border p-1 text-blue-700 font-bold">{cur.etcRequest || '-'}</td></tr>
+                <tr><th className="bg-slate-100 border p-1">반출품목</th><td colSpan={3} className="border p-1">{cur.returnItems || '-'}</td></tr>
+              </tbody>
+            </table>
+
+            {/* 작업인원명단 */}
+            <div>
+              <div className="font-black mb-0.5">■ 작업인원명단 및 연락처</div>
+              <table className="w-full border border-slate-400 text-[10px]">
+                <thead className="bg-slate-100">
+                  <tr><th className="border p-1">구분</th><th className="border p-1">성명</th><th className="border p-1">연락처</th></tr>
+                </thead>
+                <tbody>
+                  {workersList.map((w) => (
+                    <tr key={w.role} className="text-center">
+                      <td className="border p-1 bg-slate-50 font-bold">{w.role}</td>
+                      <td className="border p-1 font-bold">{w.name || '-'}</td>
+                      <td className="border p-1">{w.phone || '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* 용접 및 위험물 작업 */}
+            <div>
+              <div className="font-black mb-0.5">■ 용접 및 위험물 작업</div>
+              {hasWeldingOrOil ? (
+                <div className="border border-slate-400 rounded-lg p-1.5 text-[10px] bg-slate-50 space-y-0.5">
+                  <div><b>용접기:</b> 산소({wInfo.o2Qty || '-'} set) / 전기({wInfo.elecKw || '-'} Kw) / 알곤({wInfo.argonKw || '-'} Kw)</div>
+                  <div><b>유성:</b> 페인트({oInfo.paintQty || '-'} ℓ) / 신나({oInfo.thinnerQty || '-'} ℓ)</div>
+                </div>
+              ) : (
+                <div className="border border-slate-300 rounded-lg py-1 text-center text-[10px] font-bold bg-slate-50 text-slate-600">해당 없음</div>
+              )}
+            </div>
+
+            {/* 준수사항 ①~⑪ 전문 */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between font-black">
+                <span>■ 준수사항</span>
+                <span className={`px-2 py-0.5 rounded text-[9.5px] ${cur.complianceSigned ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  {cur.complianceSigned ? '✅ 확인서명 완료' : '⬜ 미서명'}
+                </span>
+              </div>
+              <div className="border border-slate-700 p-2 rounded-lg text-[9.5px] leading-relaxed space-y-0.5">
+                <p>① 화재가 발생되지 않도록 관리감독을 철저히 한다. (소화기, 소화전 위치 및 사용법 숙지)</p>
+                <p>② 현장 공사 책임자는 매일 작업 전 안전교육 (작업자 서명) 실시 후 안전교육일지 (현장관리자에게 제출)<br /><span className="pl-2 text-slate-600">※ 안전교육 미 이수자 및 명찰 미 패용 시 공사장 출입 불가, 현장 안전책임자는 상시 상주를 원칙으로 한다.</span></p>
+                <p>③ 현장 안전책임자는 상시 상주를 원칙으로 한다. ※ 부재시 안전책임자(부) 지정</p>
+                <p>④ 공사장 정리/정돈, 청결 유지 후 작업 진행 (폐자재는 당일공사 종료 후 반출)</p>
+                <p>⑤ 고소작업 (사다리 작업포함), 천장 작업 등은 안전 및 보건조치(산업안전보건법 준수) 후 작업 진행한다.</p>
+                <p>⑥ 위험물 (유성페인트, 신나 등) 취급 시 신나는 희석하여 사용량만 반입하고, 남은 양은 외부 지정된 장소에 보관한다. 단, 신나 내부 반입 시 담당부서 협의 후 진행 가능.</p>
+                <p>⑦ 용접 및 위험물 취급시 별도의 확인 필증을 방재실에서 발급받아 부착해야 한다. 도장작업 병행금지.</p>
+                <p>⑧ 모든 작업은 사전 협의된 테넌트 시방서에 의거 시공한다. 지정된 장소 외 흡연을 금지한다.</p>
+                <p>⑨ 작업 시 발생된 폐자재 등은 관련법 (폐기물관리법, 건설폐기물 재활용 촉진 법률)에 의거 운반 및 처리한다.</p>
+                <p>⑩ 작업자 및 공구 자재의 반입, 출입은 지정된 통로를 이용한다.</p>
+                <p>⑪ 안전수칙 위반 시 작업의 중지 및 철수를 요구 할 수 있다.</p>
+              </div>
+              <div className="bg-slate-200 p-1.5 rounded text-[9px] font-bold space-y-0.5">
+                <p>※ 작업 신청서 야간 작업은 <span className="text-red-600 font-black">당일 18시까지 최종 방재실에 제출</span> 하여야 한다. (주간 작업은 2시간 전, 휴점일은 하루 전 18시까지)</p>
+                <p>FAX제출시 작업신청서 3장 모두 같은 직인 날인된 것만 인정된다. (발주책임자 확인) 긴급 작업시 담당자 협의 후 진행한다.</p>
+                <p>QR코드를 접속하여, 작성한 자료에 서명(날인)하여야 작업신청이 인정됩니다.</p>
+              </div>
+            </div>
+
+            {/* 책임사항 전문 */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between font-black">
+                <span>■ 책임사항</span>
+                <span className={`px-2 py-0.5 rounded text-[9.5px] ${cur.liabilitySigned ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  {cur.liabilitySigned ? '✅ 확인서명 완료' : '⬜ 미서명'}
+                </span>
+              </div>
+              <div className="border border-slate-700 p-2 rounded-lg text-[9.5px] font-black leading-relaxed">
+                시설안전 담당의 안전수칙 위반사항 적발 및 시정요청에도 안전수칙 불이행으로 인한 사고 발생시 현장업체 관리자 및 발주부서 담당자는 모든 관리상의 민,형사상 책임 발생합니다. 업체 현장관리자와 발주부서 요청으로 추후 작업 진행 중 안전수칙 불이행 및 관리 미흡으로 인한 사고 발생시 작업을 요청한 공사 담당은{' '}
+                <span className="text-red-600">산업안전보건법 및 중대재해처벌법 위반사항에 대한 법적 책임과 귀책사유가 발생</span> 될 수 있습니다.
+              </div>
+            </div>
+
+            {/* 동의 및 서명란 */}
+            <div className="bg-amber-50 border border-amber-300 rounded-lg py-1.5 px-2 text-center font-black text-[10px]">
+              내용을 숙지하고, 위 사항에 모두 동의합니다. &nbsp;{cur.agreed ? '☑ 동의함' : '☐ 미동의'}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+              <div className="border border-slate-400 rounded-lg p-1.5 bg-slate-50 space-y-0.5">
+                <div className="font-black text-center bg-slate-700 text-white rounded py-0.5">시공업체</div>
+                <div>업체명: <b>{cur.contractorName || '-'}</b></div>
+                <div>대표자: <b>{cur.contractorCeo || '-'} (인)</b></div>
+                <div>연락처: {cur.contractorPhone || '-'}</div>
+              </div>
+              <div className="border border-slate-400 rounded-lg p-1.5 bg-slate-50 space-y-0.5">
+                <div className="font-black text-center bg-slate-700 text-white rounded py-0.5">현장대리인</div>
+                <div>성명: <b>{cur.agentName || '-'} (인)</b></div>
+                <div>직책: {cur.agentPosition || '-'}</div>
+                <div>연락처: {cur.agentPhone || '-'}</div>
+              </div>
             </div>
           </div>
+
           <div className="grid grid-cols-4 gap-1.5 my-2.5">
             <button type="button" onClick={() => exportSingleWr('share')} className="bg-amber-300 font-black py-2 rounded-xl text-[11px]">공유</button>
             <button type="button" onClick={() => exportSingleWr('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html다운</button>
