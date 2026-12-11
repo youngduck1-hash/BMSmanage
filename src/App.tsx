@@ -161,6 +161,8 @@ if (isValidFirebaseConfig(initialFirebaseConfig)) {
 }
 
 const APP_ID = rawEnvAppId;
+const CURRENT_BUILD_VERSION = 'v11.5.0';
+const CURRENT_BUILD_TITLE = '수광비 21~27P·엑셀 붙여넣기·야간보안 알람·코드잠금 반영';
 const WORKREQ_DIRECT_URL = 'https://bms-manage.vercel.app/?form=workreq#workreq';
 
 // ============================================================================
@@ -976,11 +978,11 @@ const createInitialVersionHistory = () => {
   return [
     {
       id: 'ver_11_2_0',
-      version: 'v11.2.0',
-      date: '2026-12-02 13:38',
+      version: CURRENT_BUILD_VERSION,
+      date: getNowDateTimeStr(),
       author: '김영덕',
       tag: '기능추가',
-      title: '코드·미리보기·내보내기 스튜디오 & 버전 히스토리 통합 (1P~21P 완성)',
+      title: CURRENT_BUILD_TITLE,
       details: '작업신청서 하단/관리자 7열/출력용, 환경개선(AS-IS/TO-BE/결과보고), 수도광열비 전 화면 완성 및 코드 편집·내보내기·버전 Diff/복원 탑재.',
       codeTsx: v1120Tsx,
       codeHtml: v1120Html,
@@ -1183,7 +1185,7 @@ export default function App() {
     () => versionHistory.find((v) => v.id === activeVersionId) || versionHistory[0],
     [versionHistory, activeVersionId]
   );
-  const APP_VERSION = activeVersionObj?.version || 'v11.2.0';
+  const APP_VERSION = activeVersionObj?.version || CURRENT_BUILD_VERSION;
 
   // 실시간 코드 생성
   const generatedTsxCode = useMemo(
@@ -1322,10 +1324,28 @@ export default function App() {
       if (Array.isArray(savedEnv) && savedEnv.length) setEnvRecords(savedEnv);
       if (Array.isArray(savedUtil) && savedUtil.length) setUtilityRows(savedUtil);
       if (Array.isArray(savedVers) && savedVers.length) {
-        setVersionHistory(savedVers);
-        setActiveVersionId(savedVers[0].id);
-        setDiffTargetId(savedVers[0].id);
-        if (savedVers[1]) setDiffBaseId(savedVers[1].id);
+        let finalVers = savedVers;
+        if (!savedVers.some((v) => v.version === CURRENT_BUILD_VERSION)) {
+          const autoUpEntry = {
+            id: `ver_${CURRENT_BUILD_VERSION.replace(/[^a-zA-Z0-9]/g, '_')}`,
+            version: CURRENT_BUILD_VERSION,
+            date: getNowDateTimeStr(),
+            author: '김영덕',
+            tag: '자동업데이트',
+            title: CURRENT_BUILD_TITLE,
+            details: `${CURRENT_BUILD_VERSION} 업데이트가 자동 반영되었습니다.`,
+            codeTsx: savedVers[0]?.codeTsx || '',
+            codeHtml: savedVers[0]?.codeHtml || '',
+            configSnapshot: { branchName: '인천점', userName: '김영덕' },
+            dataSnapshot: null
+          };
+          finalVers = [autoUpEntry, ...savedVers];
+          await idbSetItem('bms_version_history_v1', finalVers);
+        }
+        setVersionHistory(finalVers);
+        setActiveVersionId(finalVers[0].id);
+        setDiffTargetId(finalVers[0].id);
+        if (finalVers[1]) setDiffBaseId(finalVers[1].id);
       }
     };
     initLocal();
