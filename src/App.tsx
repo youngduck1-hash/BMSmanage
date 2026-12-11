@@ -44,7 +44,10 @@ import {
   Lock,
   Unlock,
   ClipboardPaste,
-  KeyRound
+  KeyRound,
+  BellOff,
+  Cloud,
+  QrCode
 } from 'lucide-react';
 
 // ============================================================================
@@ -713,7 +716,22 @@ const playAlarmChime = (enableSound = true, enableVibrate = true) => {
     });
   } catch (e) {}
 };
-
+// 모바일 홈 화면 앱 아이콘 우측 상단 빨간 숫자 배지 동기화 (PWA Badging API)
+const syncAppIconBadge = async (count = 0, branch = '인천점') => {
+  try {
+    const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+    if (typeof document !== 'undefined') {
+      document.title = safeCount > 0 ? `(${safeCount}) ${branch} 시설관리` : `${branch} 시설관리`;
+    }
+    if (typeof navigator !== 'undefined') {
+      if (safeCount > 0 && typeof navigator.setAppBadge === 'function') {
+        await navigator.setAppBadge(safeCount);
+      } else if (safeCount === 0 && typeof navigator.clearAppBadge === 'function') {
+        await navigator.clearAppBadge();
+      }
+    }
+  } catch (e) {}
+};
 const mergeNightRecords = (localList, remoteList, deletedIds = []) => {
   const delSet = new Set(toArray(deletedIds));
   const map = new Map();
@@ -1171,6 +1189,10 @@ export default function App() {
   const [showAlarmModal, setShowAlarmModal] = useState(false);
   const [newAlarmTime, setNewAlarmTime] = useState('23:00');
   const lastFiredMinuteRef = useRef('');
+  const [showAppShareModal, setShowAppShareModal] = useState(false);
+  const [notifPermission, setNotifPermission] = useState(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
 
   // 김영덕 전용 코드 비밀번호 잠금 상태 (초기 비번: 1234)
   const [codePassword, setCodePassword] = useState('1234');
@@ -1471,6 +1493,40 @@ export default function App() {
     );
     return () => unsub();
   }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
+  // 미확인 건수(nightUnreadCount) 변경 시 홈 화면 앱 아이콘 우측 상단 숫자 배지 자동 반영
+  useEffect(() => {
+    const badgeNum = nightAlarmConfig.enabled ? nightUnreadCount : 0;
+    syncAppIconBadge(badgeNum, branchName);
+  }, [nightUnreadCount, nightAlarmConfig.enabled, branchName]);
+
+  // [알림켬 / 알림끔] 원터치 토글 (아이폰 PWA 배지 권한 요청 포함)
+  const handleToggleAppAlarm = async () => {
+    if (!nightAlarmConfig.enabled) {
+      let perm = notifPermission;
+      if (typeof Notification !== 'undefined') {
+        try {
+          perm = await Notification.requestPermission();
+          setNotifPermission(perm);
+        } catch (e) {}
+      }
+      const next = { ...nightAlarmConfig, enabled: true };
+      setNightAlarmConfig(next);
+      await idbSetItem('night_alarm_config', next);
+      await syncAppIconBadge(nightUnreadCount, branchName);
+      playAlarmChime(next.sound, next.vibrate);
+      if (perm === 'granted') {
+        showToast(`🔔 알림켬 완료! 홈 화면 아이콘 배지(${nightUnreadCount})가 활성화되었습니다.`);
+      } else {
+        showToast('🔔 앱 내 알림이 켜졌습니다. 아이폰은 [홈 화면에 추가] 후 알림 허용 시 아이콘 배지가 표시됩니다.');
+      }
+    } else {
+      const next = { ...nightAlarmConfig, enabled: false };
+      setNightAlarmConfig(next);
+      await idbSetItem('night_alarm_config', next);
+      await syncAppIconBadge(0, branchName);
+      showToast('🔕 알림이 꺼지고 앱 아이콘 배지가 해제되었습니다.');
+    }
+  };
   // 야간보안 정기 알람 체크 (15초마다 현재 HH:MM 확인)
   useEffect(() => {
     if (!nightAlarmConfig.enabled) return;
@@ -1897,25 +1953,74 @@ export default function App() {
               <label className="block text-xs font-black text-slate-700 mb-1">담당자 성명</label>
               <input type="text" value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="성명을 입력하세요" className="w-full border-2 border-slate-300 rounded-2xl px-4 py-2.5 text-base font-black text-slate-900 bg-slate-50 focus:outline-none focus:border-blue-600" />
             </div>
-            <div className={`rounded-2xl p-3 border-2 ${syncPaused ? 'bg-slate-100 border-slate-400' : isFirebaseReal && user ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-300'}`}>
-              <div className="flex items-center justify-between gap-2 font-black text-xs">
-                <div className="flex items-center gap-1.5 text-slate-900">
-                  <CheckCircle className="w-4 h-4 shrink-0 text-emerald-600" />
-                  <span>{syncPaused ? '⏸️ 자동연동 정지(안전모드)' : isFirebaseReal && user ? 'Firebase: 실시간 연결됨' : '로컬모드 (IndexedDB 저장)'}</span>
+            <div className={`rounded-3xl p-3.5 border-2 ${syncPaused ? 'bg-slate-100 border-slate-400' : isFirebaseReal && user ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-300'}`}>
+              <div className="flex items-center justify-between gap-2">
+                {/* 좌측 연결 상태 안내 */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 font-black text-xs text-emerald-900">
+                    <Cloud className="w-4 h-4 shrink-0 text-emerald-700" />
+                    <span className="truncate">
+                      {syncPaused ? '자동연동 정지(안전모드)' : isFirebaseReal && user ? 'Firebase: 실시간 연결됨' : '로컬모드 (기기저장)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-bold mt-1 text-emerald-800/90 leading-snug">
+                    {syncPaused
+                      ? '백그라운드 통신이 정지된 안전 상태입니다.'
+                      : isFirebaseReal && user
+                      ? '여러 기기의 시설점검과 알림이 실시간 공유됩니다.'
+                      : '서버설정 연결 시 여러 기기에 실시간 공유됩니다.'}
+                  </p>
                 </div>
-                <button type="button" onClick={() => setShowFirebaseSetupModal(true)} className="inline-flex items-center gap-1 text-[11px] font-black px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-800 shadow-sm shrink-0">
-                  <Settings className="w-3 h-3" />서버설정
-                </button>
+
+                {/* 우측 3버튼: 알림켬 / 앱공유 / 설정 */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleAppAlarm}
+                    className={`relative w-12 h-14 rounded-2xl flex flex-col items-center justify-center gap-0.5 font-black text-[10px] shadow-sm transition active:scale-95 ${
+                      nightAlarmConfig.enabled
+                        ? 'bg-[#2952ff] text-white'
+                        : 'bg-white border-2 border-slate-300 text-slate-600'
+                    }`}
+                  >
+                    {nightAlarmConfig.enabled ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
+                    <span>{nightAlarmConfig.enabled ? '알림켬' : '알림끔'}</span>
+                    {nightAlarmConfig.enabled && nightUnreadCount > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center border-2 border-white shadow">
+                        {nightUnreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAppShareModal(true)}
+                    className="w-12 h-14 rounded-2xl bg-white border-2 border-emerald-300 text-emerald-900 flex flex-col items-center justify-center gap-0.5 font-black text-[10px] shadow-sm active:scale-95"
+                  >
+                    <QrCode className="w-4 h-4 text-emerald-700" />
+                    <span>앱공유</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowFirebaseSetupModal(true)}
+                    className="w-11 h-14 rounded-2xl bg-white border-2 border-emerald-300 text-emerald-900 flex flex-col items-center justify-center gap-0.5 font-black text-[10px] shadow-sm active:scale-95"
+                  >
+                    <Settings className="w-4 h-4 text-emerald-700" />
+                    <span>설정</span>
+                  </button>
+                </div>
               </div>
-              <p className="text-[11px] font-bold mt-1.5 text-slate-700 leading-relaxed">
-                {syncPaused
-                  ? '백그라운드 통신이 정지된 안전 상태입니다.'
-                  : isFirebaseReal && user
-                  ? `클라우드(${activeProjectId})와 연결되어 실시간 공유 중입니다.`
-                  : '현재 기기에 자동 저장됩니다. 다중 기기 실시간 공유는 [서버설정]에서 연결할 수 있습니다.'}
-              </p>
-              {cloudErrorMsg && <div className="mt-1 text-[10px] font-bold text-red-600">{cloudErrorMsg}</div>}
-              <div className="mt-2 flex gap-1.5">
+
+              {cloudErrorMsg && <div className="mt-1.5 text-[10px] font-bold text-red-600">{cloudErrorMsg}</div>}
+              <div className="mt-2.5 flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAlarmModal(true)}
+                  className="flex-1 py-1.5 rounded-xl text-[11px] font-black bg-white border border-emerald-300 text-emerald-900 flex items-center justify-center gap-1"
+                >
+                  <BellRing className="w-3.5 h-3.5 text-blue-600" />알람시간 ({nightAlarmConfig.times.length})
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1925,10 +2030,10 @@ export default function App() {
                   className={`flex-1 py-1.5 rounded-xl text-[11px] font-black text-white flex items-center justify-center gap-1 ${syncPaused ? 'bg-emerald-600' : 'bg-slate-700'}`}
                 >
                   {syncPaused ? <PlayCircle className="w-3.5 h-3.5" /> : <PauseCircle className="w-3.5 h-3.5" />}
-                  {syncPaused ? '연동 재개' : '자동연동 정지'}
+                  {syncPaused ? '연동 재개' : '연동 정지'}
                 </button>
-                <button type="button" onClick={() => setShowStepInspector(true)} className="flex-1 py-1.5 rounded-xl text-[11px] font-black bg-blue-600 text-white flex items-center justify-center gap-1">
-                  <Wrench className="w-3.5 h-3.5" />단계별 바로가기
+                <button type="button" onClick={() => setShowStepInspector(true)} className="px-2.5 py-1.5 rounded-xl text-[11px] font-black bg-blue-600 text-white flex items-center justify-center gap-1">
+                  <Wrench className="w-3.5 h-3.5" />점검
                 </button>
               </div>
             </div>
@@ -3714,13 +3819,53 @@ export default function App() {
                   if (typeof pendingCodeAction === 'function') pendingCodeAction();
                 }}
                 className="flex-[1.5] bg-blue-600 text-white font-black py-2.5 rounded-xl"
-              >
+             >
                 인증 및 열기
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* 4) 앱공유 QR 모달 */}
+      {showAppShareModal && (
+        <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-2 border-emerald-600 space-y-3 text-xs">
+            <div className="flex items-center justify-between bg-emerald-600 text-white px-4 py-2.5 rounded-xl font-black text-sm">
+              <span className="flex items-center gap-1.5"><QrCode className="w-4 h-4" />시설관리 앱 공유 (홈화면 추가)</span>
+              <button type="button" onClick={() => setShowAppShareModal(false)}><X className="w-4 h-4" /></button>
+            </div>
+            <div className="bg-slate-50 border rounded-2xl p-4 flex flex-col items-center">
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(typeof window !== 'undefined' ? window.location.origin : WORKREQ_DIRECT_URL)}`}
+                alt="앱 공유 QR"
+                className="w-40 h-40 rounded-xl bg-white p-2 border shadow-sm"
+              />
+              <p className="mt-2.5 text-[11px] font-bold text-slate-700 text-center leading-relaxed">
+                스마트폰에서 열기 → <b>공유(⬆️) → 홈 화면에 추가</b> 후<br />
+                <b>[알림켬]</b>을 누르면 앱 아이콘 우측 상단에 빨간 숫자 배지가 표시됩니다.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const appUrl = typeof window !== 'undefined' ? window.location.origin : WORKREQ_DIRECT_URL;
+                  copyTextSafely(appUrl);
+                  showToast('✅ 앱 접속 주소가 복사되었습니다!');
+                }}
+                className="flex-1 bg-blue-600 text-white font-black py-2.5 rounded-xl"
+              >
+                링크 복사
+              </button>
+              <button type="button" onClick={() => setShowAppShareModal(false)} className="flex-1 bg-slate-200 font-black py-2.5 rounded-xl">
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
     </>
   );
 
@@ -3752,9 +3897,22 @@ export default function App() {
       <header className="sticky top-0 z-50 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 sm:px-5 py-2.5">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-black text-white shadow">
-              FM
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setNightUnreadCount(0);
+                setShowAlarmModal(true);
+              }}
+              className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center font-black text-white shadow active:scale-95"
+              title="시설관리 알람 확인 및 설정"
+            >
+              <span>FM</span>
+              {nightAlarmConfig.enabled && nightUnreadCount > 0 && (
+                <span className="absolute -top-2 -right-2 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center border-2 border-slate-900 shadow-md">
+                  {nightUnreadCount > 99 ? '99+' : nightUnreadCount}
+                </span>
+              )}
+            </button>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="font-black text-sm sm:text-base text-white tracking-tight">시설관리 앱 스튜디오</h1>
