@@ -39,6 +39,12 @@ import {
   ArrowLeftRight,
   Printer,
   Share2
+  Bell,
+  BellRing,
+  Lock,
+  Unlock,
+  ClipboardPaste,
+  KeyRound
 } from 'lucide-react';
 
 // ============================================================================
@@ -580,14 +586,131 @@ const DEFAULT_ENV_RECORDS = [
   }
 ];
 
+// 기존 호환용 유지
 const DEFAULT_UTILITY_DATA = [
-  { month: '1월', elecPrev: 42500, elecCurr: 41200, waterPrev: 3200, waterCurr: 3150, gasPrev: 8400, gasCurr: 7900 },
-  { month: '2월', elecPrev: 39800, elecCurr: 38900, waterPrev: 2950, waterCurr: 2880, gasPrev: 7800, gasCurr: 7500 },
-  { month: '3월', elecPrev: 41200, elecCurr: 40500, waterPrev: 3100, waterCurr: 3020, gasPrev: 6200, gasCurr: 5900 },
-  { month: '10월', elecPrev: 44100, elecCurr: 42800, waterPrev: 3340, waterCurr: 3210, gasPrev: 4100, gasCurr: 3950 },
-  { month: '11월', elecPrev: 45200, elecCurr: 43900, waterPrev: 3420, waterCurr: 3310, gasPrev: 6900, gasCurr: 6650 },
-  { month: '12월', elecPrev: 48600, elecCurr: 47200, waterPrev: 3580, waterCurr: 3490, gasPrev: 9100, gasCurr: 8850 }
+  { month: '1월', elecPrev: 617782, elecCurr: 702477, waterPrev: 4878, waterCurr: 4817, gasPrev: 7269, gasCurr: 5952 }
 ];
+
+const UTILITY_YEARS = ['2024', '2025', '2026'];
+const UTILITY_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const UTILITY_CATEGORIES = [
+  { key: 'elec', page: 22, num: '1', label: '전기', usageTitle: '1. 전기사용량 (KW)', costTitle: '1-2. 전기료 (원)', unit: 'KW' },
+  { key: 'chiller', page: 23, num: '2', label: '냉온수기', usageTitle: '2. 냉온수기 (㎥)', costTitle: '2-1. 냉온수 가스 (원)', unit: '㎥' },
+  { key: 'gas', page: 24, num: '3', label: '가스', usageTitle: '3. 가스 (㎥)', costTitle: '3-1. 가스 (원)', unit: '㎥' },
+  { key: 'water', page: 25, num: '4', label: '상하수도', usageTitle: '4. 상하수도 (㎥)', costTitle: '4-1. 상하수도 비용 (원)', unit: '㎥' }
+];
+
+const empty12 = () => Array(12).fill(null);
+
+const DEFAULT_UTILITY_BOOK = {
+  elec: {
+    usage: {
+      '2024': [687360, 572736, 575520, 552528, 623280, 695328, 828960, 884395, 716605, 595920, 505680, 600240],
+      '2025': [617782, 559687, 505464, 472235, 549308, 630130, 795737, 824172, 699564, 572607, 486168, 620144],
+      '2026': [702477, 545515, 523705, 480237, null, null, null, null, null, null, null, null]
+    },
+    cost: { '2024': empty12(), '2025': empty12(), '2026': empty12() }
+  },
+  chiller: {
+    usage: {
+      '2024': [18981, 15548, 6973, 1138, 864, 2331, 15179, 26587, 23936, 16821, null, 477],
+      '2025': [9258, 19834, 20081, 278, 74, 107, 18614, 23854, 20452, 2687, 466, 2813],
+      '2026': [13415, 21442, 6728, null, null, null, null, null, null, null, null, null]
+    },
+    cost: { '2024': empty12(), '2025': empty12(), '2026': empty12() }
+  },
+  gas: {
+    usage: {
+      '2024': [6271, 5609, 5541, 7527, 6988, 6654, 5241, 2898, 2858, 2882, 2764, 6549],
+      '2025': [7269, 7163, 8194, 5602, 6015, 5504, 3797, 2248, 2557, 2999, 3212, 5043],
+      '2026': [5952, 8294, 5565, 6197, null, null, null, null, null, null, null, null]
+    },
+    cost: { '2024': empty12(), '2025': empty12(), '2026': empty12() }
+  },
+  water: {
+    usage: {
+      '2024': [7864, 7955, 6291, 7691, 6784, 6574, 263, 10626, 11918, 7253, 5667, 4218],
+      '2025': [4878, 4904, 4346, 4967, 4158, 4282, 4181, 4142, 4224, 4584, 4982, 4247],
+      '2026': [4817, 4950, 4212, 4325, null, null, null, null, null, null, null, null]
+    },
+    cost: { '2024': empty12(), '2025': empty12(), '2026': empty12() }
+  }
+};
+
+// 합계·평균 자동계산 (#DIV/0! 방지)
+const calcColStats = (arr = []) => {
+  const nums = arr.filter((v) => v !== null && v !== '' && Number.isFinite(Number(v))).map(Number);
+  if (!nums.length) return { sum: null, avg: null };
+  const sum = nums.reduce((a, b) => a + b, 0);
+  return { sum, avg: Math.round(sum / nums.length) };
+};
+
+// 엑셀 복사(TSV/CSV) → 수광비 테이블 자동 반영 파서
+const applyExcelPasteToUtility = (book, catKey, metric, rawText, startYearIdx = 0, startMonthIdx = 0) => {
+  const nextBook = JSON.parse(JSON.stringify(book));
+  const lines = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter((l) => l.trim() !== '');
+  let rowOffset = 0;
+  let updatedCount = 0;
+
+  lines.forEach((line) => {
+    const rawCols = line.includes('\t') ? line.split('\t') : line.trim().split(/\s+/);
+    const firstCell = (rawCols[0] || '').trim();
+    // 헤더('월별','2024년'), '합계', '평균' 행은 자동 건너뛰기
+    if (/^(월별|구분|합계|평균|2024년)/.test(firstCell)) return;
+
+    // 첫 칸이 '1월'~'12월' 형태이면 해당 월을 자동 인식하고 첫 칸 제외
+    let targetMonthIdx = startMonthIdx + rowOffset;
+    let valueCols = rawCols;
+    const monthMatch = firstCell.match(/^(\d{1,2})\s*월$/);
+    if (monthMatch) {
+      targetMonthIdx = Number(monthMatch[1]) - 1;
+      valueCols = rawCols.slice(1);
+    }
+
+    if (targetMonthIdx < 0 || targetMonthIdx >= 12) return;
+    valueCols.forEach((cell, cIdx) => {
+      const yIdx = startYearIdx + cIdx;
+      if (yIdx < 0 || yIdx >= UTILITY_YEARS.length) return;
+      const year = UTILITY_YEARS[yIdx];
+      const cleaned = String(cell || '').replace(/[,원\s]/g, '');
+      if (cleaned === '' || cleaned === '-' || cleaned === '#DIV/0!') {
+        nextBook[catKey][metric][year][targetMonthIdx] = null;
+      } else {
+        const num = Number(cleaned);
+        if (Number.isFinite(num)) {
+          nextBook[catKey][metric][year][targetMonthIdx] = num;
+          updatedCount++;
+        }
+      }
+    });
+    rowOffset++;
+  });
+
+  return { nextBook, updatedCount };
+};
+
+// 야간보안 알람 차임벨 + 진동
+const playAlarmChime = (enableSound = true, enableVibrate = true) => {
+  try {
+    if (enableVibrate && navigator.vibrate) navigator.vibrate([220, 100, 220]);
+    if (!enableSound || typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [880, 1174.66].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.18, ctx.currentTime + idx * 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.18 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.18);
+      osc.stop(ctx.currentTime + idx * 0.18 + 0.36);
+    });
+  } catch (e) {}
+};
 
 const mergeNightRecords = (localList, remoteList, deletedIds = []) => {
   const delSet = new Set(toArray(deletedIds));
@@ -1007,9 +1130,10 @@ export default function App() {
   const [checkedWorkReqIds, setCheckedWorkReqIds] = useState([]);
   const [workReqPeriodTab, setWorkReqPeriodTab] = useState('all');
   const [workReqDateFilter, setWorkReqDateFilter] = useState({ start: getMonthStartIso(), end: getTodayIso() });
-  const [showWeldingBox, setShowWeldingBox] = useState(true);
-  const [showComplianceBox, setShowComplianceBox] = useState(true);
-  const [showLiabilityBox, setShowLiabilityBox] = useState(true);
+  // 14P 용접 및 위험물 작업 기본 접힘(false)
+  const [showWeldingBox, setShowWeldingBox] = useState(false);
+  const [showComplianceBox, setShowComplianceBox] = useState(false);
+  const [showLiabilityBox, setShowLiabilityBox] = useState(false);
   const [shortWorkUrl, setShortWorkUrl] = useState('');
   const [useShortUrl, setUseShortUrl] = useState(true);
 
@@ -1018,9 +1142,42 @@ export default function App() {
   const [envResultForm, setEnvResultForm] = useState({ selectedId: '', action: '', completeDate: getTodayIso(), afterPhoto: '' });
   const [checkedEnvIds, setCheckedEnvIds] = useState([]);
 
+  // 수광비 4종 × 2024~2026년 데이터 및 분석/엑셀 붙여넣기 상태
   const [utilityRows, setUtilityRows] = useState(DEFAULT_UTILITY_DATA);
-  const [selectedUtilIdx, setSelectedUtilIdx] = useState(4);
-  const [newMonthLabel, setNewMonthLabel] = useState('');
+  const [utilityBook, setUtilityBook] = useState(DEFAULT_UTILITY_BOOK);
+  const [selectedUtilCat, setSelectedUtilCat] = useState('elec');
+  const [excelPasteModal, setExcelPasteModal] = useState({
+    open: false, catKey: 'elec', metric: 'usage', startYearIdx: 0, startMonthIdx: 0, text: ''
+  });
+  const [anYearA, setAnYearA] = useState('2026');
+  const [anYearB, setAnYearB] = useState('2025');
+  const [anMonthStart, setAnMonthStart] = useState(4);
+  const [anMonthEnd, setAnMonthEnd] = useState(4);
+  const [an2MonthStart, setAn2MonthStart] = useState(1);
+  const [an2MonthEnd, setAn2MonthEnd] = useState(4);
+  const [an2Category, setAn2Category] = useState('elec');
+
+  // 야간보안 점검 알람 & 빨간 배지 상태
+  const [nightAlarmConfig, setNightAlarmConfig] = useState({
+    enabled: true,
+    times: ['21:30', '22:30'],
+    sound: true,
+    vibrate: true,
+    onRemoteNew: true
+  });
+  const [nightUnreadCount, setNightUnreadCount] = useState(1);
+  const [showAlarmModal, setShowAlarmModal] = useState(false);
+  const [newAlarmTime, setNewAlarmTime] = useState('23:00');
+  const lastFiredMinuteRef = useRef('');
+
+  // 김영덕 전용 코드 비밀번호 잠금 상태 (초기 비번: 1234)
+  const [codePassword, setCodePassword] = useState('1234');
+  const [isCodeUnlocked, setIsCodeUnlocked] = useState(false);
+  const [showCodeAuthModal, setShowCodeAuthModal] = useState(false);
+  const [codeAuthForm, setCodeAuthForm] = useState({ name: '김영덕', pw: '' });
+  const [pendingCodeAction, setPendingCodeAction] = useState(null);
+  const [showChangePwBox, setShowChangePwBox] = useState(false);
+  const [newCodePwInput, setNewCodePwInput] = useState('');
 
   const activeVersionObj = useMemo(
     () => versionHistory.find((v) => v.id === activeVersionId) || versionHistory[0],
@@ -1127,7 +1284,7 @@ export default function App() {
         }
       }
 
-      const [savedCars, savedViols, savedNight, savedWr, savedEnv, savedUtil, savedVers] =
+      const [savedCars, savedViols, savedNight, savedWr, savedEnv, savedUtil, savedVers, savedUtilBook, savedAlarm, savedCodePw] =
         await Promise.all([
           idbGetItem('parking_registered_cars'),
           idbGetItem('parking_violations'),
@@ -1135,8 +1292,15 @@ export default function App() {
           idbGetItem('workreq_data'),
           idbGetItem('env_data'),
           idbGetItem('utility_data'),
-          idbGetItem('bms_version_history_v1')
+          idbGetItem('bms_version_history_v1'),
+          idbGetItem('utility_book_v2'),
+          idbGetItem('night_alarm_config'),
+          idbGetItem('code_lock_pw')
         ]);
+      // ...기존 복원 코드 바로 아래에 추가:
+      if (savedUtilBook && savedUtilBook.elec) setUtilityBook(savedUtilBook);
+      if (savedAlarm && typeof savedAlarm === 'object') setNightAlarmConfig(savedAlarm);
+      if (typeof savedCodePw === 'string' && savedCodePw.trim()) setCodePassword(savedCodePw);
 
       if (!mounted) return;
       if (savedCars?.items?.length) {
@@ -1220,8 +1384,13 @@ export default function App() {
           idbSetItem('night_data', { items: merged, deletedIds: deletedNightIdsRef.current, updatedAtMs: Date.now() });
           return merged;
         });
-        if (isCloudLoadedRef.current && hasRemoteUpdate) showToast('🔔 다른 기기의 야간보안 점검 기록이 반영되었습니다!');
-      },
+        if (isCloudLoadedRef.current && hasRemoteUpdate) {
+  setNightUnreadCount((c) => c + 1);
+  if (nightAlarmConfig.enabled && nightAlarmConfig.onRemoteNew) {
+    playAlarmChime(nightAlarmConfig.sound, nightAlarmConfig.vibrate);
+  }
+  showToast('🔔 다른 기기의 야간보안 점검 기록이 반영되었습니다!');
+}
       (err) => setCloudErrorMsg(formatFirebaseError(err))
     );
     return () => unsub();
@@ -1264,6 +1433,12 @@ export default function App() {
           } else if (id === 'utility_data') {
             setUtilityRows(items);
             idbSetItem('utility_data', items);
+          } else if (id === 'utility_book_v2' && data.payloadJson) {
+            const parsedBook = safeParseJson(data.payloadJson);
+            if (parsedBook && parsedBook.elec) {
+              setUtilityBook(parsedBook);
+              idbSetItem('utility_book_v2', parsedBook);
+            }
           }
         });
         isCloudLoadedRef.current = true;
@@ -1272,6 +1447,43 @@ export default function App() {
     );
     return () => unsub();
   }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
+  // 야간보안 정기 알람 체크 (15초마다 현재 HH:MM 확인)
+  useEffect(() => {
+    if (!nightAlarmConfig.enabled) return;
+    const timer = setInterval(() => {
+      const nowHM = getCurrentTimeStr();
+      const key = `${getTodayIso()}_${nowHM}`;
+      if (nightAlarmConfig.times.includes(nowHM) && lastFiredMinuteRef.current !== key) {
+        lastFiredMinuteRef.current = key;
+        playAlarmChime(nightAlarmConfig.sound, nightAlarmConfig.vibrate);
+        setNightUnreadCount((c) => c + 1);
+        showToast(`🔔 [${nowHM}] 야간보안 점검 시간입니다!`);
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          new Notification(`(${branchName}) 야간보안 점검 알람`, { body: `${nowHM} 야간보안 순찰 및 결과 등록 시간입니다.` });
+        }
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [nightAlarmConfig, branchName]);
+
+  // 담당자 이름이 '김영덕'이 아니면 코드 잠금 자동 활성화
+  useEffect(() => {
+    if (userName.trim() !== '김영덕' && isCodeUnlocked) {
+      setIsCodeUnlocked(false);
+      if (studioTab === 'code') setStudioTab('preview');
+    }
+  }, [userName, isCodeUnlocked, studioTab]);
+
+  // 코드 열람 인증 게이트 헬퍼 (김영덕 + 비밀번호)
+  const requireOwnerCodeAuth = (onGranted) => {
+    if (isCodeUnlocked && userName.trim() === '김영덕') {
+      onGranted();
+      return;
+    }
+    setCodeAuthForm({ name: userName || '김영덕', pw: '' });
+    setPendingCodeAction(() => onGranted);
+    setShowCodeAuthModal(true);
+  };
 
   // 저장 헬퍼
   const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => {
@@ -1610,7 +1822,13 @@ export default function App() {
     { step: '4-1', label: '환경 사전(AS-IS)', p: 18 },
     { step: '4-2', label: '환경 결과(TO-BE)', p: 19 },
     { step: '4-3', label: '환경 결과보고', p: 20 },
-    { step: '5', label: '수도광열비(월)', p: 21 }
+    { step: '5-0', label: '수광비 종류', p: 21 },
+    { step: '5-1', label: '수광비(전기)', p: 22 },
+    { step: '5-2', label: '수광비(냉온수기)', p: 23 },
+    { step: '5-3', label: '수광비(가스)', p: 24 },
+    { step: '5-4', label: '수광비(상하수도)', p: 25 },
+    { step: '5-5', label: '수광비 분석(1)', p: 26 },
+    { step: '5-6', label: '수광비 분석(2)', p: 27 }
   ];
 
   // 앱 하단 공통 바
@@ -1734,7 +1952,14 @@ export default function App() {
                     </span>
                     <span>{m.label}</span>
                   </div>
-                  <span className="text-xl">{m.icon}</span>
+                 <div className="flex items-center gap-1.5">
+                    {m.id === 2 && nightUnreadCount > 0 && (
+                      <span className="min-w-[24px] h-6 px-1.5 rounded-full bg-red-600 text-white text-xs font-black flex items-center justify-center shadow">
+                        {nightUnreadCount}
+                      </span>
+                    )}
+                    <span className="text-xl">{m.icon}</span>
+                  </div>
                 </button>
               );
             })}
@@ -2068,7 +2293,25 @@ export default function App() {
 
       return (
         <PageShell deviceMode={previewDevice}>
-          <div className="bg-[#1f497d] text-white text-2xl font-black py-3 rounded-2xl text-center mb-2 shadow">보안점검 결과표</div>
+         <div className="bg-[#1f497d] text-white px-3 py-3 rounded-2xl flex items-center justify-between mb-2 shadow">
+            <span className="text-xl font-black">보안점검 결과표</span>
+            <button
+              type="button"
+              onClick={() => {
+                setNightUnreadCount(0);
+                setShowAlarmModal(true);
+              }}
+              className="relative bg-slate-900/80 border border-yellow-400 text-yellow-300 font-black text-[11px] px-2.5 py-1.5 rounded-xl flex items-center gap-1"
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              <span>알람({nightAlarmConfig.enabled ? 'ON' : 'OFF'})</span>
+              {nightUnreadCount > 0 && (
+                <span className="absolute -top-2 -right-2 bg-red-600 text-white text-[10px] font-black px-1.5 rounded-full">
+                  {nightUnreadCount}
+                </span>
+              )}
+            </button>
+          </div>
           <div className="grid grid-cols-5 gap-1 mb-2">
             {[
               { k: 'all', l: '전체', fn: () => setNightPeriodTab('all') },
@@ -2217,6 +2460,34 @@ export default function App() {
             <span className="text-lg font-black">작업신청서(작성하기)</span>
             <button type="button" onClick={() => setShowWorkNoticeModal(true)} className="bg-amber-400 text-slate-950 font-black text-xs px-3 py-1.5 rounded-full">📢 공지사항</button>
           </div>
+          {/* 감독부서 결재란 */}
+            <table className="w-full border border-slate-400 text-[10px] text-center bg-white">
+              <thead>
+                <tr className="bg-sky-100 font-black">
+                  <th rowSpan={2} className="border border-slate-400 w-10">감독<br />부서</th>
+                  <th colSpan={2} className="border border-slate-400 py-0.5">발주</th>
+                  <th colSpan={3} className="border border-slate-400 py-0.5">합의</th>
+                </tr>
+                <tr className="bg-sky-50 font-bold">
+                  <th className="border border-slate-400 py-0.5">층관리자</th>
+                  <th className="border border-slate-400 py-0.5">지원실장</th>
+                  <th className="border border-slate-400 py-0.5">시설소장</th>
+                  <th className="border border-slate-400 py-0.5">보안소장</th>
+                  <th className="border border-slate-400 py-0.5">총무팀장</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="text-slate-400">
+                  <td className="border border-slate-400 bg-slate-50 font-black text-slate-600">서명</td>
+                  <td className="border border-slate-400 py-2">서명</td>
+                  <td className="border border-slate-400 py-2">서명</td>
+                  <td className="border border-slate-400 py-2">서명</td>
+                  <td className="border border-slate-400 py-2">서명</td>
+                  <td className="border border-slate-400 py-2">서명</td>
+                </tr>
+              </tbody>
+            </table>
+            <div className="text-[10px] font-black text-right text-slate-600">※ 노란색 부분에 작성하여 주세요</div>
           <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5 max-h-[460px] text-xs">
             <div className="border-2 border-slate-200 rounded-2xl p-2.5 space-y-2 bg-slate-50">
               <div className="grid grid-cols-2 gap-1.5">
@@ -2259,10 +2530,29 @@ export default function App() {
               </div>
               {showWeldingBox && (
                 <div className="space-y-1.5 text-[11px]">
-                  <div className="flex items-center justify-between">
-                    <span className="font-black">1. 용접기 (산소/전기/알곤)</span>
-                    <button type="button" onClick={() => setWorkReqForm((p) => ({ ...p, welding: { o2Qty: '', o2Loc: '', elecKw: '', elecCnt: '', elecLoc: '', argonKw: '', argonCnt: '', argonLoc: '' } }))} className="bg-sky-100 border border-sky-400 text-red-600 px-2 py-0.5 rounded font-black text-[10px]">없음</button>
-                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                <span className="font-black">■ 용접 및 위험물 작업</span>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorkReqForm((p) => ({
+                        ...p,
+                        welding: { o2Qty: '', o2Loc: '', elecKw: '', elecCnt: '', elecLoc: '', argonKw: '', argonCnt: '', argonLoc: '' },
+                        oil: { paintQty: '', paintLoc: '', thinnerQty: '', thinnerLoc: '', etcQty: '', etcLoc: '' }
+                      }));
+                      setShowWeldingBox(false);
+                      showToast('용접/위험물 작업 [없음]으로 설정되었습니다.');
+                    }}
+                    className="bg-slate-200 border border-slate-400 text-slate-800 px-2 py-0.5 rounded font-black text-[10px]"
+                  >
+                    없음
+                  </button>
+                  <button type="button" onClick={() => setShowWeldingBox((v) => !v)} className="bg-sky-100 border border-sky-400 px-2 py-0.5 rounded font-black text-[10px]">
+                    {showWeldingBox ? '▲접기' : '▼접기/펴기'}
+                  </button>
+                </div>
+              </div>
                   <div className="grid grid-cols-3 gap-1">
                     <input value={workReqForm.welding.o2Qty} onChange={(e) => setWorkReqForm((p) => ({ ...p, welding: { ...p.welding, o2Qty: e.target.value } }))} placeholder="산소(set)" className="bg-amber-50 border rounded px-1.5 py-1 text-center font-bold" />
                     <input value={workReqForm.welding.elecKw} onChange={(e) => setWorkReqForm((p) => ({ ...p, welding: { ...p.welding, elecKw: e.target.value } }))} placeholder="전기(Kw)" className="bg-amber-50 border rounded px-1.5 py-1 text-center font-bold" />
@@ -2299,9 +2589,26 @@ export default function App() {
               </div>
               {showLiabilityBox && <div className="text-[10px] text-slate-700 bg-slate-50 p-2 rounded-xl border">작업 중 발생하는 인명사고·화재·시설물 파손에 대한 민·형사상 책임은 시공업체 및 신청인이 전액 부담합니다.</div>}
 
-              <div className="grid grid-cols-2 gap-1.5">
-                <input value={workReqForm.contractorName} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorName: e.target.value }))} placeholder="시공업체명" className="bg-amber-50 border border-amber-300 rounded px-2 py-1 text-[11px] font-bold" />
-                <input value={workReqForm.agentName} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentName: e.target.value }))} placeholder="매장 신청인" className="bg-amber-50 border border-amber-300 rounded px-2 py-1 text-[11px] font-bold" />
+              <label className="flex items-center justify-between bg-amber-50 border border-amber-300 rounded-xl px-2.5 py-1.5 font-black text-[11px] cursor-pointer">
+                <span>내용을 숙지하고, 위 사항에 모두 동의합니다.</span>
+                <span className="flex items-center gap-1 text-blue-700">
+                  <input type="checkbox" checked={workReqForm.agreed} onChange={(e) => setWorkReqForm((p) => ({ ...p, agreed: e.target.checked }))} className="w-4 h-4 accent-blue-600" />
+                  동의
+                </span>
+              </label>
+              <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+                <div className="border rounded-xl p-1.5 bg-slate-50 space-y-1">
+                  <div className="font-black text-center bg-slate-700 text-white rounded py-0.5">시공업체</div>
+                  <input value={workReqForm.contractorName} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorName: e.target.value }))} placeholder="업체명" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  <input value={workReqForm.contractorCeo} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorCeo: e.target.value }))} placeholder="대표자" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  <input value={workReqForm.contractorPhone} onChange={(e) => setWorkReqForm((p) => ({ ...p, contractorPhone: e.target.value }))} placeholder="전화번호" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                </div>
+                <div className="border rounded-xl p-1.5 bg-slate-50 space-y-1">
+                  <div className="font-black text-center bg-slate-700 text-white rounded py-0.5">현장대리인</div>
+                  <input value={workReqForm.agentName} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentName: e.target.value }))} placeholder="성명" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  <input value={workReqForm.agentPosition} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentPosition: e.target.value }))} placeholder="직책" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                  <input value={workReqForm.agentPhone} onChange={(e) => setWorkReqForm((p) => ({ ...p, agentPhone: e.target.value }))} placeholder="연락처" className="w-full bg-amber-50 border border-amber-300 rounded px-1.5 py-1 font-bold" />
+                </div>
               </div>
             </div>
           </div>
@@ -2317,62 +2624,93 @@ export default function App() {
     }
 
     // --- PAGE 15: (관리자용) 작업신청서 7열 테이블 ---
+   // --- PAGE 15: (관리자용) 작업신청서 7열 테이블 ---
     if (page === 15) {
-      const filteredWr = workReqPeriodTab === 'all' ? workReqList : workReqList.filter((w) => (!workReqDateFilter.start || w.date >= workReqDateFilter.start) && (!workReqDateFilter.end || w.date <= workReqDateFilter.end));
+      const filteredWr =
+        workReqPeriodTab === 'all'
+          ? workReqList
+          : workReqList.filter((w) => (!workReqDateFilter.start || w.date >= workReqDateFilter.start) && (!workReqDateFilter.end || w.date <= workReqDateFilter.end));
+
+      const formatLead = (w) => {
+        const lead = toArray(w.workers)[0];
+        return lead?.name ? `${lead.name} (${lead.phone || '-'})` : '-';
+      };
+      const formatCrew = (w) =>
+        toArray(w.workers)
+          .slice(1)
+          .filter((x) => x.name || x.phone)
+          .map((x) => `${x.name || ''}${x.phone ? `(${x.phone})` : ''}`)
+          .join(', ') || '-';
+
       const exportWrTable = (mode) => {
-        const rows = filteredWr.map((w, i) => `<tr><td>${i + 1}</td><td>${formatShortDate(w.date)}</td><td>${w.workFloor}</td><td><b>${w.brandName}</b></td><td>${w.workContent}</td><td>${w.timeStart}~${w.timeEnd}시</td><td>${w.companyName || '-'}</td></tr>`).join('');
-        exportHtmlReport(mode, `작업신청서_관리자목록_${getTodayIso()}.html`, `(${branchName}) 작업신청서 현황`, `<h2>(${branchName}) 작업신청서 접수 현황</h2><table><thead><tr><th>NO</th><th>일자</th><th>층</th><th>브랜드명</th><th>작업내용</th><th>시간</th><th>업체명</th></tr></thead><tbody>${rows}</tbody></table>`);
+        const rows = filteredWr
+          .map(
+            (w) =>
+              `<tr><td>${formatShortDate(w.date)}</td><td>${w.workFloor}</td><td><b>${w.brandName}</b><br/>${w.workContent}</td><td>${formatLead(w)}</td><td>${w.workFloor} / ${w.timeStart}~${w.timeEnd}시</td><td>${formatCrew(w)}</td><td>${w.etcRequest || '-'}</td></tr>`
+          )
+          .join('');
+        exportHtmlReport(
+          mode,
+          `작업신청서_관리자목록_${getTodayIso()}.html`,
+          `(${branchName}) 작업신청서 현황`,
+          `<h2>(${branchName}) 작업신청서 접수 현황</h2><table><thead><tr><th>일자</th><th>층</th><th>브랜드 및 작업내용</th><th>현장 책임자 및 연락처</th><th>작업위치 및 작업시간</th><th>작업인원 명단 및 연락처</th><th>기타(요청사항)</th></tr></thead><tbody>${rows}</tbody></table>`
+        );
       };
 
       return (
         <PageShell deviceMode={previewDevice}>
-          <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2.5 shadow">(관리자용) 작업신청서</div>
-          <div className="flex gap-1.5 mb-2">
-            <button type="button" onClick={() => { setWorkReqForm(createDefaultWorkReqForm()); setPage(14); }} className="flex-1 bg-emerald-600 text-white font-black py-2 rounded-xl text-xs">+ 새 신청서 작성</button>
-            <button
-              type="button"
-              onClick={async () => {
-                if (!checkedWorkReqIds.length) return showToast('삭제할 항목을 체크해주세요.');
-                const next = workReqList.filter((w) => !checkedWorkReqIds.includes(w.id));
-                setWorkReqList(next);
-                setCheckedWorkReqIds([]);
-                await saveStoreDoc('workreq_data', next, '선택 신청서 삭제 완료');
-              }}
-              className="px-3 bg-red-100 text-red-700 font-black py-2 rounded-xl text-xs"
-            >
-              선택삭제
-            </button>
+          <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2 shadow">(관리자용) 작업신청서</div>
+          {/* 어제 / 오늘 / 이번달 + 클라우드 저장 */}
+          <div className="grid grid-cols-5 gap-1 mb-1.5">
+            <button type="button" onClick={() => { const y = getYesterdayIso(); setWorkReqPeriodTab('yesterday'); setWorkReqDateFilter({ start: y, end: y }); }} className={`py-1.5 rounded-xl text-[11px] font-black border ${workReqPeriodTab === 'yesterday' ? 'bg-[#2952ff] text-white' : 'bg-white border-slate-300'}`}>어제</button>
+            <button type="button" onClick={() => { const t = getTodayIso(); setWorkReqPeriodTab('today'); setWorkReqDateFilter({ start: t, end: t }); }} className={`py-1.5 rounded-xl text-[11px] font-black border ${workReqPeriodTab === 'today' ? 'bg-[#2952ff] text-white' : 'bg-white border-slate-300'}`}>오늘</button>
+            <button type="button" onClick={() => { setWorkReqPeriodTab('month'); setWorkReqDateFilter({ start: getMonthStartIso(), end: getTodayIso() }); }} className={`py-1.5 rounded-xl text-[11px] font-black border ${workReqPeriodTab === 'month' ? 'bg-[#2952ff] text-white' : 'bg-white border-slate-300'}`}>이번달</button>
+            <button type="button" onClick={() => saveStoreDoc('workreq_data', workReqList, '작업신청서 클라우드 저장 완료!')} className="col-span-2 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black shadow">☁️ 클라우드 저장</button>
           </div>
+          {/* 기간 선택 */}
+          <div className="flex items-center gap-1 mb-2 text-[11px]">
+            <button type="button" onClick={() => setWorkReqPeriodTab('all')} className={`px-2 py-1 rounded-lg font-black ${workReqPeriodTab === 'all' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-white'}`}>기간</button>
+            <input type="date" value={workReqDateFilter.start} onChange={(e) => { setWorkReqPeriodTab('custom'); setWorkReqDateFilter((p) => ({ ...p, start: e.target.value })); }} className="flex-1 border rounded-lg px-1 py-1 font-bold min-w-0" />
+            <span>~</span>
+            <input type="date" value={workReqDateFilter.end} onChange={(e) => { setWorkReqPeriodTab('custom'); setWorkReqDateFilter((p) => ({ ...p, end: e.target.value })); }} className="flex-1 border rounded-lg px-1 py-1 font-bold min-w-0" />
+          </div>
+          {/* 7열 가로스크롤 테이블 */}
           <div className="flex-1 overflow-auto border-2 border-slate-200 rounded-2xl mb-2 max-h-72">
-            <table className="w-full text-[10.5px]">
-              <thead className="bg-slate-100 sticky top-0 border-b">
-                <tr><th className="py-2 w-6">✓</th><th>일자</th><th>층</th><th>브랜드</th><th>작업내용</th><th>시간</th><th>업체</th></tr>
+            <table className="w-full min-w-[680px] text-[10px] border-collapse">
+              <thead className="bg-sky-100 sticky top-0 border-b border-slate-300">
+                <tr>
+                  <th className="p-1.5 border">일자</th>
+                  <th className="p-1.5 border">층</th>
+                  <th className="p-1.5 border">브랜드 및 작업내용</th>
+                  <th className="p-1.5 border">현장 책임자 및 연락처</th>
+                  <th className="p-1.5 border">작업위치 및 작업시간</th>
+                  <th className="p-1.5 border">작업인원 명단 및 연락처</th>
+                  <th className="p-1.5 border">기타(요청사항)</th>
+                </tr>
               </thead>
               <tbody>
                 {filteredWr.map((w) => (
-                  <tr key={w.id} onClick={() => { setSelectedWorkReqId(w.id); setPage(16); }} className="border-b hover:bg-blue-50 cursor-pointer">
-                    <td className="text-center py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={checkedWorkReqIds.includes(w.id)} onChange={(e) => setCheckedWorkReqIds((p) => (e.target.checked ? [...p, w.id] : p.filter((id) => id !== w.id)))} /></td>
-                    <td className="text-center">{formatShortDate(w.date)}</td>
-                    <td className="text-center font-black text-blue-700">{w.workFloor}</td>
-                    <td className="text-center font-black">{w.brandName}</td>
-                    <td className="text-center truncate max-w-[68px]">{w.workContent}</td>
-                    <td className="text-center">{w.timeStart}~{w.timeEnd}</td>
-                    <td className="text-center truncate max-w-[50px]">{w.companyName || '-'}</td>
+                  <tr key={w.id} onClick={() => { setSelectedWorkReqId(w.id); setPage(16); }} className="border-b hover:bg-blue-50 cursor-pointer text-center">
+                    <td className="p-1.5 border font-bold">{formatShortDate(w.date)}</td>
+                    <td className="p-1.5 border font-black text-blue-700">{w.workFloor}</td>
+                    <td className="p-1.5 border text-left"><b>{w.brandName}</b><div className="text-slate-600">{w.workContent}</div></td>
+                    <td className="p-1.5 border">{formatLead(w)}</td>
+                    <td className="p-1.5 border">{w.workFloor}<br />{w.timeStart}~{w.timeEnd}시</td>
+                    <td className="p-1.5 border text-left">{formatCrew(w)}</td>
+                    <td className="p-1.5 border text-left text-blue-700">{w.etcRequest || '-'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <div className="text-[10px] font-bold text-slate-500 text-center mb-2">※ 행을 터치하면 출력용 상세 신청서(16P)로 이동합니다.</div>
-          <div className="grid grid-cols-4 gap-1.5 mb-2.5">
-            <button type="button" onClick={() => exportWrTable('share')} className="bg-amber-300 font-black py-2 rounded-xl text-[11px]">공유</button>
-            <button type="button" onClick={() => exportWrTable('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html다운</button>
-            <button type="button" onClick={() => exportWrTable('pdf')} className="bg-red-600 text-white font-black py-2 rounded-xl text-[11px]">PDF</button>
+          <div className="grid grid-cols-3 gap-1.5 mb-2.5">
+            <button type="button" onClick={() => exportWrTable('share')} className="bg-amber-300 font-black py-2 rounded-xl text-[11px]">공유(.html)</button>
+            <button type="button" onClick={() => exportWrTable('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html(다운)</button>
             <button type="button" onClick={() => exportWrTable('print')} className="bg-sky-500 text-white font-black py-2 rounded-xl text-[11px]">인쇄</button>
           </div>
           <div className="flex gap-3">
             <button type="button" onClick={() => setPage(13)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
-            <button type="button" onClick={() => setPage(16)} className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-lg shadow-lg">출력용 보기 →</button>
+            <button type="button" onClick={() => setPage(2)} className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-lg shadow-lg">홈화면 →</button>
           </div>
           {renderFooterBar()}
         </PageShell>
@@ -2653,76 +2991,387 @@ export default function App() {
       setUtilityRows(next);
     };
 
-    return (
-      <PageShell deviceMode={previewDevice}>
-        <div className="bg-[#1f497d] text-white px-4 py-3 rounded-2xl flex items-center justify-between mb-3 shadow">
-          <span className="text-xl font-black">수도광열비 현황(월)</span>
-          <button type="button" onClick={() => saveStoreDoc('utility_data', utilityRows, '수도광열비 데이터 저장 완료!')} className="bg-indigo-500 text-white font-black text-xs px-2.5 py-1.5 rounded-xl flex items-center gap-1">
-            <Save className="w-3.5 h-3.5" />저장
-          </button>
-        </div>
-        <div className="flex flex-wrap gap-1.5 mb-3">
-          {utilityRows.map((u, idx) => (
-            <button key={u.month} type="button" onClick={() => setSelectedUtilIdx(idx)} className={`px-3 py-1.5 rounded-xl text-xs font-black border ${selectedUtilIdx === idx ? 'bg-[#2952ff] text-white border-[#2952ff]' : 'bg-slate-100 text-slate-800 border-slate-200'}`}>
-              {u.month}
-            </button>
-          ))}
-        </div>
-        {selUtil && (
-          <div className="space-y-2.5 flex-1 text-xs">
-            {[
-              { title: '⚡ 전기 (kWh)', prevK: 'elecPrev', currK: 'elecCurr', color: 'bg-amber-500' },
-              { title: '💧 수도 (톤)', prevK: 'waterPrev', currK: 'waterCurr', color: 'bg-sky-500' },
-              { title: '🔥 가스 (㎥)', prevK: 'gasPrev', currK: 'gasCurr', color: 'bg-rose-500' }
-            ].map((item) => {
-              const pct = Number(calcPct(selUtil[item.prevK], selUtil[item.currK]));
-              const maxV = Math.max(selUtil[item.prevK], selUtil[item.currK], 1);
+// --- PAGE 21: 수광비 종류 ---
+    if (page === 21) {
+      return (
+        <PageShell deviceMode="{previewDevice}">
+          <div className="bg-[#1f497d] text-white text-2xl font-black py-3.5 rounded-2xl text-center mb-3 shadow">수광비 종류</div>
+          <div className="bg-sky-500 text-white font-black text-center py-2 rounded-xl text-sm mb-3 shadow-sm">자료등록</div>
+          <div className="space-y-2.5 mb-auto">
+            {UTILITY_CATEGORIES.map((c) => {
+              const active = selectedUtilCat === c.key;
               return (
-                <div key={item.title} className="border-2 border-slate-200 rounded-2xl p-2.5 bg-slate-50 space-y-1.5">
-                  <div className="flex items-center justify-between font-black">
-                    <span>{item.title}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] ${pct <= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>전년대비 {pct > 0 ? `+${pct}%` : `${pct}%`}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="block"><span className="text-[10px] text-slate-500 font-bold">전년</span><input value={selUtil[item.prevK]} onChange={(e) => updateUtilField(item.prevK, e.target.value)} className="w-full bg-white border rounded-lg px-2 py-1 font-black text-right" /></label>
-                    <label className="block"><span className="text-[10px] text-blue-700 font-bold">당년</span><input value={selUtil[item.currK]} onChange={(e) => updateUtilField(item.currK, e.target.value)} className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-1 font-black text-right" /></label>
-                  </div>
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => setSelectedUtilCat(c.key)}
+                  onDoubleClick={() => setPage(c.page)}
+                  className={`w-full py-4 rounded-2xl font-black text-base transition shadow-sm ${
+                    active ? 'bg-[#2952ff] text-white shadow-md' : 'bg-slate-300 text-slate-800 hover:bg-slate-400/70'
+                  }`}
+                >
+                  {c.num}. {c.label}
+                </button>
+              );
+            })}
+            <button type="button" onClick={() => setPage(26)} className="w-full py-3 rounded-2xl font-black text-sm bg-emerald-600 text-white shadow mt-2">
+              📊 수광비 분석(1)·(2) 바로가기 →
+            </button>
+          </div>
+          <div className="mt-5 flex gap-3">
+            <button type="button" onClick={() => setPage(2)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
+            <button
+              type="button"
+              onClick={() => {
+                const found = UTILITY_CATEGORIES.find((c) => c.key === selectedUtilCat);
+                setPage(found ? found.page : 22);
+              }}
+              className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-xl shadow-lg"
+            >
+              다음 →
+            </button>
+          </div>
+          {renderFooterBar()}
+        </PageShell>
+      );
+    }
+
+    // --- PAGE 22~25: 수광비 (자료등록) + 엑셀 복사·붙여넣기 ---
+    if (page >= 22 && page <= 25) {
+      const cat = UTILITY_CATEGORIES.find((c) => c.page === page) || UTILITY_CATEGORIES[0];
+      const catData = utilityBook[cat.key];
+
+      const updateCell = (metric, year, mIdx, val) => {
+        const cleaned = String(val).replace(/,/g, '').trim();
+        const num = cleaned === '' ? null : Number(cleaned);
+        if (cleaned !== '' && !Number.isFinite(num)) return;
+        setUtilityBook((prev) => {
+          const next = JSON.parse(JSON.stringify(prev));
+          next[cat.key][metric][year][mIdx] = num;
+          return next;
+        });
+      };
+
+      const handleDirectCellPaste = (e, metric, yIdx, mIdx) => {
+        const text = e.clipboardData?.getData('text') || '';
+        if (!text.includes('\t') && !text.includes('\n')) return; // 단일 숫자는 일반 붙여넣기
+        e.preventDefault();
+        const { nextBook, updatedCount } = applyExcelPasteToUtility(utilityBook, cat.key, metric, text, yIdx, mIdx);
+        setUtilityBook(nextBook);
+        showToast(`📋 엑셀 ${updatedCount}개 셀이 자동 입력되었습니다! [클라우드저장]을 눌러 보관하세요.`);
+      };
+
+      const renderUtilityTable = (metric, title) => (
+        <div className="border-2 border-slate-300 rounded-2xl overflow-hidden bg-white">
+          <div className="bg-slate-100 px-2.5 py-1.5 flex items-center justify-between border-b">
+            <span className="text-[11px] font-black text-slate-800">{title}</span>
+            <button
+              type="button"
+              onClick={() => setExcelPasteModal({ open: true, catKey: cat.key, metric, startYearIdx: 0, startMonthIdx: 0, text: '' })}
+              className="bg-emerald-600 text-white text-[10px] font-black px-2 py-1 rounded-lg flex items-center gap-1"
+            >
+              <ClipboardPaste className="w-3 h-3"/>엑셀 붙여넣기
+            </button>
+          </div>
+          <table className="w-full text-[10px] text-center border-collapse">
+            <thead>
+              <tr className="bg-sky-200 font-black">
+                <th className="border p-1 w-10">월별</th>
+                {UTILITY_YEARS.map((y) => <th key={y} className="border p-1">{y}년</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="bg-amber-50 font-black">
+                <td className="border p-1">합계</td>
+                {UTILITY_YEARS.map((y) => {
+                  const st = calcColStats(catData[metric][y]);
+                  return <td key={y} className="border p-1 text-right pr-1.5">{st.sum === null ? '-' : formatComma(st.sum)}</td>;
+                })}
+              </tr>
+              <tr className="bg-yellow-300 font-black">
+                <td className="border p-1">평균</td>
+                {UTILITY_YEARS.map((y) => {
+                  const st = calcColStats(catData[metric][y]);
+                  return <td key={y} className="border p-1 text-right pr-1.5">{st.avg === null ? '-' : formatComma(st.avg)}</td>;
+                })}
+              </tr>
+              {UTILITY_MONTHS.map((m, mIdx) => (
+                <tr key={m} className="border-b">
+                  <td className="border p-1 font-black bg-slate-50">{m}월</td>
+                  {UTILITY_YEARS.map((y, yIdx) => {
+                    const v = catData[metric][y][mIdx];
+                    return (
+                      <td key={y} className="border p-0">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={v === null || v === undefined ? '' : formatComma(v)}
+                          onChange={(e) => updateCell(metric, y, mIdx, e.target.value)}
+                          onPaste={(e) => handleDirectCellPaste(e, metric, yIdx, mIdx)}
+                          placeholder="-"
+                          className="w-full px-1 py-1 text-right font-bold bg-transparent focus:bg-amber-100 focus:outline-none"
+                        />
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+
+      return (
+        <PageShell deviceMode="{previewDevice}">
+          <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2 shadow">수광비(자료등록)</div>
+          {/* 상단 4종 전환 탭 */}
+          <div className="grid grid-cols-4 gap-1 mb-2">
+            {UTILITY_CATEGORIES.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => { setSelectedUtilCat(c.key); setPage(c.page); }}
+                className={`py-2 rounded-xl text-xs font-black ${c.page === page ? 'bg-[#2952ff] text-white shadow' : 'bg-slate-300 text-slate-800'}`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[10px] font-bold text-slate-500">※ 엑셀 복사 후 셀에 Ctrl+V 바로 붙여넣기 가능</span>
+            <button
+              type="button"
+              onClick={() => saveStoreDoc('utility_book_v2', utilityBook, `수광비(${cat.label}) 클라우드 저장 완료!`)}
+              className="bg-purple-700 text-white text-[11px] font-black px-3 py-1.5 rounded-xl shadow shrink-0"
+            >
+              클라우드저장
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto space-y-3 max-h-[430px] pr-0.5 mb-2.5">
+            {renderUtilityTable('usage', cat.usageTitle)}
+            {renderUtilityTable('cost', cat.costTitle)}
+          </div>
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setPage(21)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
+            <button type="button" onClick={() => setPage(26)} className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-xl shadow-lg">다음 →</button>
+          </div>
+          {renderFooterBar()}
+        </PageShell>
+      );
+    }
+
+    // --- PAGE 26: 수광비 분석(1) (4종 기간·년도 비교) ---
+    const sumRange = (arr = [], sM, eM) => {
+      let s = 0;
+      let has = false;
+      for (let m = Math.min(sM, eM); m <= Math.max(sM, eM); m++) {
+        const v = arr[m - 1];
+        if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+          s += Number(v);
+          has = true;
+        }
+      }
+      return has ? s : null;
+    };
+    const fmtDiffPct = (a, b) => {
+      if (a === null || b === null || b === 0) return '-';
+      const p = ((a - b) / b) * 100;
+      return `${p > 0 ? '+' : ''}${p.toFixed(1)}%`;
+    };
+    const fmtDiffVal = (a, b, isMillion = false) => {
+      if (a === null || b === null) return '-';
+      const d = isMillion ? (a - b) / 1000000 : a - b;
+      return isMillion ? `${d > 0 ? '+' : ''}${d.toFixed(2)}` : `${d > 0 ? '+' : ''}${formatComma(Math.round(d))}`;
+    };
+
+    if (page === 26) {
+      const exportAn1 = (mode) => {
+        const rows = UTILITY_CATEGORIES.map((c) => {
+          const uA = sumRange(utilityBook[c.key].usage[anYearA], anMonthStart, anMonthEnd);
+          const uB = sumRange(utilityBook[c.key].usage[anYearB], anMonthStart, anMonthEnd);
+          const cA = sumRange(utilityBook[c.key].cost[anYearA], anMonthStart, anMonthEnd);
+          const cB = sumRange(utilityBook[c.key].cost[anYearB], anMonthStart, anMonthEnd);
+          return `<tr><td rowspan="2"><b>${c.label}</b></td><td>${c.unit}</td><td>${uA === null ? '-' : formatComma(uA)}</td><td>${uB === null ? '-' : formatComma(uB)}</td><td>${fmtDiffPct(uA, uB)}</td><td>${fmtDiffVal(uA, uB)}</td></tr><tr><td>백만</td><td>${cA === null ? '-' : (cA / 1e6).toFixed(1)}</td><td>${cB === null ? '-' : (cB / 1e6).toFixed(1)}</td><td>${fmtDiffPct(cA, cB)}</td><td>${fmtDiffVal(cA, cB, true)}</td></tr>`;
+        }).join('');
+        exportHtmlReport(mode, `수광비분석1_${anYearA}vs${anYearB}.html`, `(${branchName}) 수광비 분석(1)`, `<h2>(${branchName}) 수광비 분석(1) [${anYearA} vs ${anYearB} / ${anMonthStart}월~${anMonthEnd}월]</h2><table><thead><tr><th>구분</th><th>단위</th><th>${anYearA}</th><th>${anYearB}</th><th>성장률</th><th>증감</th></tr></thead><tbody>${rows}</tbody></table>`);
+      };
+
+      return (
+        <PageShell deviceMode="{previewDevice}">
+          <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2.5 shadow">수광비 분석(1)</div>
+          {/* 기간(년도 Vs 년도, 월 ~ 월) 스크롤 선택 */}
+          <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-2 mb-2.5 flex items-center gap-2 text-xs font-black">
+            <div className="bg-slate-900 text-white px-2.5 py-4 rounded-xl text-center shrink-0">기간</div>
+            <div className="flex-1 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <span className="bg-slate-900 text-white px-2 py-1 rounded-lg">년도</span>
+                <select value={anYearA} onChange={(e) => setAnYearA(e.target.value)} className="bg-[#2952ff] text-white rounded-lg px-2 py-1 font-black">
+                  {UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
+                </select>
+                <span>Vs</span>
+                <select value={anYearB} onChange={(e) => setAnYearB(e.target.value)} className="bg-sky-100 border border-slate-400 rounded-lg px-2 py-1 font-black">
+                  {UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
+                </select>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="bg-slate-900 text-white px-2.5 py-1 rounded-lg">월</span>
+                <select value={anMonthStart} onChange={(e) => setAnMonthStart(Number(e.target.value))} className="bg-[#2952ff] text-white rounded-lg px-2 py-1 font-black">
+                  {UTILITY_MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+                <span>월 ~</span>
+                <select value={anMonthEnd} onChange={(e) => setAnMonthEnd(Number(e.target.value))} className="bg-[#2952ff] text-white rounded-lg px-2 py-1 font-black">
+                  {UTILITY_MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+                <span>월</span>
+              </div>
+            </div>
+          </div>
+          {/* 4종 비교 테이블 */}
+          <div className="flex-1 overflow-y-auto space-y-2 mb-2.5 text-[11px]">
+            <div className="grid grid-cols-[56px_30px_1fr_1fr_52px_58px] gap-1 text-center font-black bg-sky-100 py-1.5 rounded-xl">
+              <span>구분</span><span>단위</span><span>{anYearA.slice(-2)}년</span><span>{anYearB.slice(-2)}년</span><span>성장률</span><span>증감</span>
+            </div>
+            {UTILITY_CATEGORIES.map((c) => {
+              const uA = sumRange(utilityBook[c.key].usage[anYearA], anMonthStart, anMonthEnd);
+              const uB = sumRange(utilityBook[c.key].usage[anYearB], anMonthStart, anMonthEnd);
+              const cA = sumRange(utilityBook[c.key].cost[anYearA], anMonthStart, anMonthEnd);
+              const cB = sumRange(utilityBook[c.key].cost[anYearB], anMonthStart, anMonthEnd);
+              return (
+                <div key={c.key} className="grid grid-cols-[56px_1fr] gap-1 items-stretch">
+                  <button type="button" onClick={() => { setAn2Category(c.key); setPage(27); }} className="bg-[#2952ff] text-white font-black rounded-xl p-1 text-[11px] flex flex-col items-center justify-center">
+                    <span>{c.num}</span><span>{c.label}</span>
+                  </button>
                   <div className="space-y-1">
-                    <div className="h-2 bg-slate-200 rounded-full overflow-hidden"><div className="h-full bg-slate-400 rounded-full" style={{ width: `${(selUtil[item.prevK] / maxV) * 100}%` }} /></div>
-                    <div className="h-2 bg-slate-200 rounded-full overflow-hidden"><div className={`h-full ${item.color} rounded-full`} style={{ width: `${(selUtil[item.currK] / maxV) * 100}%` }} /></div>
+                    <div className="grid grid-cols-[30px_1fr_1fr_52px_58px] gap-1 text-center font-black bg-amber-50 border rounded-lg py-1.5 items-center">
+                      <span className="text-[10px] text-slate-600">{c.unit}</span>
+                      <span>{uA === null ? '-' : formatComma(uA)}</span>
+                      <span>{uB === null ? '-' : formatComma(uB)}</span>
+                      <span className="text-blue-700">{fmtDiffPct(uA, uB)}</span>
+                      <span className="text-blue-700">{fmtDiffVal(uA, uB)}</span>
+                    </div>
+                    <div className="grid grid-cols-[30px_1fr_1fr_52px_58px] gap-1 text-center font-black bg-yellow-50 border rounded-lg py-1.5 items-center">
+                      <span className="text-[10px] text-slate-600">백만</span>
+                      <span>{cA === null ? '-' : (cA / 1e6).toFixed(1)}</span>
+                      <span>{cB === null ? '-' : (cB / 1e6).toFixed(1)}</span>
+                      <span className="text-red-600">{fmtDiffPct(cA, cB)}</span>
+                      <span className="text-red-600">{fmtDiffVal(cA, cB, true)}</span>
+                    </div>
                   </div>
                 </div>
               );
             })}
-            <div className="flex gap-1.5">
-              <input value={newMonthLabel} onChange={(e) => setNewMonthLabel(e.target.value)} placeholder="월 추가 (예: 4월)" className="flex-1 border-2 border-slate-200 rounded-xl px-2.5 py-1.5 font-bold" />
-              <button
-                type="button"
-                onClick={() => {
-                  const m = newMonthLabel.trim();
-                  if (!m) return;
-                  const next = [...utilityRows, { month: m, elecPrev: 40000, elecCurr: 39500, waterPrev: 3000, waterCurr: 2950, gasPrev: 6000, gasCurr: 5800 }];
-                  setUtilityRows(next);
-                  setSelectedUtilIdx(next.length - 1);
-                  setNewMonthLabel('');
-                }}
-                className="px-3 bg-slate-800 text-white font-black rounded-xl"
-              >
-                +월추가
-              </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 mb-2.5">
+            <button type="button" onClick={() => exportAn1('share')} className="bg-amber-300 font-black py-2 rounded-xl text-[11px]">공유(.html)</button>
+            <button type="button" onClick={() => exportAn1('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html(다운)</button>
+            <button type="button" onClick={() => exportAn1('print')} className="bg-sky-500 text-white font-black py-2 rounded-xl text-[11px]">인쇄</button>
+          </div>
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setPage(22)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
+            <button type="button" onClick={() => setPage(27)} className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-xl shadow-lg">다음 →</button>
+          </div>
+          {renderFooterBar()}
+        </PageShell>
+      );
+    }
+
+    // --- PAGE 27: 수광비 분석(2) (누적 및 월별 상세 비교) ---
+    const activeCat2 = UTILITY_CATEGORIES.find((c) => c.key === an2Category) || UTILITY_CATEGORIES[0];
+    const mMin = Math.min(an2MonthStart, an2MonthEnd);
+    const mMax = Math.max(an2MonthStart, an2MonthEnd);
+    const monthsSlice = UTILITY_MONTHS.filter((m) => m >= mMin && m <= mMax);
+    const cumUA = sumRange(utilityBook[activeCat2.key].usage[anYearA], mMin, mMax);
+    const cumUB = sumRange(utilityBook[activeCat2.key].usage[anYearB], mMin, mMax);
+    const cumCA = sumRange(utilityBook[activeCat2.key].cost[anYearA], mMin, mMax);
+    const cumCB = sumRange(utilityBook[activeCat2.key].cost[anYearB], mMin, mMax);
+
+    const exportAn2 = (mode) => {
+      const mRows = monthsSlice
+        .map((m) => {
+          const uA = utilityBook[activeCat2.key].usage[anYearA][m - 1];
+          const uB = utilityBook[activeCat2.key].usage[anYearB][m - 1];
+          return `<tr><td><b>${m}월</b></td><td>${uA === null ? '-' : formatComma(uA)}</td><td>${uB === null ? '-' : formatComma(uB)}</td><td>${fmtDiffPct(uA, uB)}</td><td>${fmtDiffVal(uA, uB)}</td></tr>`;
+        })
+        .join('');
+      exportHtmlReport(mode, `수광비분석2_${activeCat2.label}_${anYearA}vs${anYearB}.html`, `(${branchName}) 수광비 분석(2)`, `<h2>(${branchName}) 수광비 월별 분석 - ${activeCat2.label} (${mMin}월~${mMax}월)</h2><table><thead><tr><th>구분</th><th>${anYearA}</th><th>${anYearB}</th><th>성장률</th><th>증감</th></tr></thead><tbody><tr><td><b>누적(합계)</b></td><td>${cumUA === null ? '-' : formatComma(cumUA)}</td><td>${cumUB === null ? '-' : formatComma(cumUB)}</td><td>${fmtDiffPct(cumUA, cumUB)}</td><td>${fmtDiffVal(cumUA, cumUB)}</td></tr>${mRows}</tbody></table>`);
+    };
+
+    return (
+      <PageShell deviceMode="{previewDevice}">
+        <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2 shadow">수광비 분석(2)</div>
+        <div className="grid grid-cols-4 gap-1 mb-2">
+          {UTILITY_CATEGORIES.map((c) => (
+            <button key={c.key} type="button" onClick={() => setAn2Category(c.key)} className={`py-1.5 rounded-xl text-[11px] font-black ${an2Category === c.key ? 'bg-[#2952ff] text-white' : 'bg-slate-200 text-slate-800'}`}>{c.label}</button>
+          ))}
+        </div>
+        <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-2 mb-2 flex items-center gap-2 text-xs font-black">
+          <div className="bg-slate-900 text-white px-2.5 py-3.5 rounded-xl shrink-0">기간</div>
+          <div className="flex-1 space-y-1">
+            <div className="flex items-center gap-1.5">
+              <span className="bg-slate-900 text-white px-2 py-0.5 rounded">년도</span>
+              <select value={anYearA} onChange={(e) => setAnYearA(e.target.value)} className="bg-[#2952ff] text-white rounded px-1.5 py-0.5">{UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+              <span>Vs</span>
+              <select value={anYearB} onChange={(e) => setAnYearB(e.target.value)} className="bg-sky-100 border rounded px-1.5 py-0.5">{UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="bg-slate-900 text-white px-2.5 py-0.5 rounded">월</span>
+              <select value={an2MonthStart} onChange={(e) => setAn2MonthStart(Number(e.target.value))} className="bg-[#2952ff] text-white rounded px-1.5 py-0.5">{UTILITY_MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}</select>
+              <span>월 ~</span>
+              <select value={an2MonthEnd} onChange={(e) => setAn2MonthEnd(Number(e.target.value))} className="bg-[#2952ff] text-white rounded px-1.5 py-0.5">{UTILITY_MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}</select>
+              <span>월</span>
             </div>
           </div>
-        )}
-        <div className="grid grid-cols-4 gap-1.5 my-2.5">
-          <button type="button" onClick={() => exportUtility('share')} className="bg-amber-300 font-black py-2 rounded-xl text-[11px]">공유</button>
-          <button type="button" onClick={() => exportUtility('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html다운</button>
-          <button type="button" onClick={() => exportUtility('pdf')} className="bg-red-600 text-white font-black py-2 rounded-xl text-[11px]">PDF</button>
-          <button type="button" onClick={() => exportUtility('print')} className="bg-sky-500 text-white font-black py-2 rounded-xl text-[11px]">인쇄</button>
         </div>
-        <button type="button" onClick={() => setPage(2)} className="w-full bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-xl shadow-lg">홈화면 →</button>
+        <div className="flex-1 overflow-y-auto space-y-1.5 max-h-[340px] mb-2 text-[10.5px]">
+          <div className="grid grid-cols-[54px_28px_1fr_1fr_48px_54px] gap-1 text-center font-black bg-sky-100 py-1.5 rounded-xl">
+            <span>구분</span><span>단위</span><span>{anYearA}</span><span>{anYearB}</span><span>성장률</span><span>증감</span>
+          </div>
+          {[
+            { label: '누적\n(합계)', uA: cumUA, uB: cumUB, cA: cumCA, cB: cumCB, highlight: true },
+            ...monthsSlice.map((m) => ({
+              label: `${m}월`,
+              uA: utilityBook[activeCat2.key].usage[anYearA][m - 1],
+              uB: utilityBook[activeCat2.key].usage[anYearB][m - 1],
+              cA: utilityBook[activeCat2.key].cost[anYearA][m - 1],
+              cB: utilityBook[activeCat2.key].cost[anYearB][m - 1],
+              highlight: false
+            }))
+          ].map((row) => (
+            <div key={row.label} className="grid grid-cols-[54px_1fr] gap-1 items-stretch">
+              <div className={`rounded-xl font-black text-center flex items-center justify-center whitespace-pre-line p-1 ${row.highlight ? 'bg-slate-700 text-white' : 'bg-slate-300 text-slate-900'}`}>
+                {row.label}
+              </div>
+              <div className="space-y-0.5">
+                <div className="grid grid-cols-[28px_1fr_1fr_48px_54px] gap-1 text-center font-black bg-amber-50 border rounded-lg py-1 items-center">
+                  <span className="text-[9px] text-slate-600">{activeCat2.unit}</span>
+                  <span>{row.uA === null ? '-' : formatComma(row.uA)}</span>
+                  <span>{row.uB === null ? '-' : formatComma(row.uB)}</span>
+                  <span className="text-blue-700">{fmtDiffPct(row.uA, row.uB)}</span>
+                  <span className="text-blue-700">{fmtDiffVal(row.uA, row.uB)}</span>
+                </div>
+                <div className="grid grid-cols-[28px_1fr_1fr_48px_54px] gap-1 text-center font-black bg-yellow-50 border rounded-lg py-1 items-center">
+                  <span className="text-[9px] text-slate-600">백만</span>
+                  <span>{row.cA === null ? '-' : (row.cA / 1e6).toFixed(1)}</span>
+                  <span>{row.cB === null ? '-' : (row.cB / 1e6).toFixed(1)}</span>
+                  <span className="text-red-600">{fmtDiffPct(row.cA, row.cB)}</span>
+                  <span className="text-red-600">{fmtDiffVal(row.cA, row.cB, true)}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 mb-2.5">
+          <button type="button" onClick={() => exportAn2('share')} className="bg-amber-300 font-black py-2 rounded-xl text-[11px]">공유(.html)</button>
+          <button type="button" onClick={() => exportAn2('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html(다운)</button>
+          <button type="button" onClick={() => exportAn2('print')} className="bg-sky-500 text-white font-black py-2 rounded-xl text-[11px]">인쇄</button>
+        </div>
+        <div className="flex gap-3">
+          <button type="button" onClick={() => setPage(26)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
+          <button type="button" onClick={() => setPage(2)} className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-xl shadow-lg">다음(홈) →</button>
+        </div>
         {renderFooterBar()}
       </PageShell>
-    );
+    );    
   };
 
   // ============================================================================
@@ -2938,6 +3587,132 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* 1) 엑셀 복사·붙여넣기 모달 */}
+      {excelPasteModal.open && (
+        <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-2 border-emerald-600 space-y-3">
+            <div className="flex items-center justify-between bg-emerald-600 text-white px-4 py-2.5 rounded-xl font-black text-sm">
+              <span>📋 수광비 엑셀 일괄 붙여넣기</span>
+              <button type="button" onClick={() => setExcelPasteModal((p) => ({ ...p, open: false }))}><X className="w-4 h-4"/></button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs font-black">
+              <label>시작 년도
+                <select value={excelPasteModal.startYearIdx} onChange={(e) => setExcelPasteModal((p) => ({ ...p, startYearIdx: Number(e.target.value) }))} className="w-full mt-1 border-2 rounded-xl p-1.5">
+                  {UTILITY_YEARS.map((y, i) => <option key={y} value={i}>{y}년</option>)}
+                </select>
+              </label>
+              <label>시작 월
+                <select value={excelPasteModal.startMonthIdx} onChange={(e) => setExcelPasteModal((p) => ({ ...p, startMonthIdx: Number(e.target.value) }))} className="w-full mt-1 border-2 rounded-xl p-1.5">
+                  {UTILITY_MONTHS.map((m, i) => <option key={m} value={i}>{m}월</option>)}
+                </select>
+              </label>
+            </div>
+            <textarea
+              rows={7}
+              value={excelPasteModal.text}
+              onChange={(e) => setExcelPasteModal((p) => ({ ...p, text: e.target.value }))}
+              placeholder={'엑셀에서 [2024~2026년 1~12월] 범위를 복사(Ctrl+C)한 뒤 여기에 붙여넣으세요.\n(월별/합계/평균 행 및 쉼표 자동 처리)'}
+              className="w-full border-2 border-slate-300 rounded-2xl p-2.5 text-xs font-mono bg-slate-50"
+            />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setExcelPasteModal((p) => ({ ...p, open: false }))} className="flex-1 bg-slate-200 font-black py-2.5 rounded-xl text-xs">취소</button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { nextBook, updatedCount } = applyExcelPasteToUtility(
+                    utilityBook, excelPasteModal.catKey, excelPasteModal.metric,
+                    excelPasteModal.text, excelPasteModal.startYearIdx, excelPasteModal.startMonthIdx
+                  );
+                  setUtilityBook(nextBook);
+                  setExcelPasteModal((p) => ({ ...p, open: false, text: '' }));
+                  showToast(`✅ 엑셀 데이터 ${updatedCount}개 셀 반영 완료!`);
+                }}
+                className="flex-[1.5] bg-emerald-600 text-white font-black py-2.5 rounded-xl text-xs"
+              >
+                테이블에 반영하기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2) 야간보안 점검 알람 설정 모달 */}
+      {showAlarmModal && (
+        <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-2 border-[#1f497d] space-y-3 text-xs">
+            <div className="flex items-center justify-between bg-[#1f497d] text-white px-4 py-2.5 rounded-xl font-black text-sm">
+              <span className="flex items-center gap-1.5"><BellRing className="w-4 h-4 text-yellow-300"/>야간보안 점검 알람 설정</span>
+              <button type="button" onClick={() => setShowAlarmModal(false)}><X className="w-4 h-4"/></button>
+            </div>
+            <label className="flex items-center justify-between bg-slate-100 p-2.5 rounded-xl font-black">
+              <span>알람 전체 사용 (매일 반복)</span>
+              <input type="checkbox" checked={nightAlarmConfig.enabled} onChange={(e) => { const next = { ...nightAlarmConfig, enabled: e.target.checked }; setNightAlarmConfig(next); idbSetItem('night_alarm_config', next); }} className="w-4 h-4 accent-blue-600" />
+            </label>
+            <div className="space-y-1.5">
+              <div className="font-black">정기 점검 예약 시간</div>
+              <div className="flex flex-wrap gap-1.5">
+                {nightAlarmConfig.times.map((tm) => (
+                  <span key={tm} className="inline-flex items-center gap-1 bg-blue-100 text-blue-800 px-2.5 py-1 rounded-full font-black">
+                    {tm}
+                    <button type="button" onClick={() => { const next = { ...nightAlarmConfig, times: nightAlarmConfig.times.filter((x) => x !== tm) }; setNightAlarmConfig(next); idbSetItem('night_alarm_config', next); }}>×</button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-1.5">
+                <input type="time" value={newAlarmTime} onChange={(e) => setNewAlarmTime(e.target.value)} className="flex-1 border-2 rounded-xl px-2 py-1.5 font-black" />
+                <button type="button" onClick={() => { if (!newAlarmTime || nightAlarmConfig.times.includes(newAlarmTime)) return; const next = { ...nightAlarmConfig, times: [...nightAlarmConfig.times, newAlarmTime].sort() }; setNightAlarmConfig(next); idbSetItem('night_alarm_config', next); }} className="px-3 bg-blue-600 text-white rounded-xl font-black">+추가</button>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 font-black">
+              <label className="flex items-center gap-1 bg-slate-50 border p-2 rounded-xl"><input type="checkbox" checked={nightAlarmConfig.sound} onChange={(e) => { const next = { ...nightAlarmConfig, sound: e.target.checked }; setNightAlarmConfig(next); idbSetItem('night_alarm_config', next); }} />알림음</label>
+              <label className="flex items-center gap-1 bg-slate-50 border p-2 rounded-xl"><input type="checkbox" checked={nightAlarmConfig.vibrate} onChange={(e) => { const next = { ...nightAlarmConfig, vibrate: e.target.checked }; setNightAlarmConfig(next); idbSetItem('night_alarm_config', next); }} />진동</label>
+              <label className="flex items-center gap-1 bg-slate-50 border p-2 rounded-xl"><input type="checkbox" checked={nightAlarmConfig.onRemoteNew} onChange={(e) => { const next = { ...nightAlarmConfig, onRemoteNew: e.target.checked }; setNightAlarmConfig(next); idbSetItem('night_alarm_config', next); }} />신규알림</label>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { if (typeof Notification !== 'undefined') Notification.requestPermission(); playAlarmChime(nightAlarmConfig.sound, nightAlarmConfig.vibrate); setNightUnreadCount((c) => c + 1); showToast('🔔 알람 테스트 완료!'); }} className="flex-1 bg-amber-400 text-slate-950 font-black py-2.5 rounded-xl">🔔 알람 테스트</button>
+              <button type="button" onClick={() => setShowAlarmModal(false)} className="flex-1 bg-slate-800 text-white font-black py-2.5 rounded-xl">닫기</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3) 김영덕 전용 코드 비밀번호 인증 모달 */}
+      {showCodeAuthModal && (
+        <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-2 border-slate-800 space-y-3 text-xs">
+            <div className="flex items-center justify-between bg-slate-900 text-yellow-300 px-4 py-2.5 rounded-xl font-black text-sm">
+              <span className="flex items-center gap-1.5"><Lock className="w-4 h-4"/>김영덕 전용 코드 인증</span>
+              <button type="button" onClick={() => setShowCodeAuthModal(false)}><X className="w-4 h-4"/></button>
+            </div>
+            <div>
+              <label className="font-black block mb-1">관리자 성명</label>
+              <input type="text" value={codeAuthForm.name} onChange={(e) => setCodeAuthForm((p) => ({ ...p, name: e.target.value }))} placeholder="김영덕" className="w-full border-2 border-slate-300 rounded-xl px-3 py-2 font-black" />
+            </div>
+            <div>
+              <label className="font-black block mb-1">비밀번호 (초기값: 1234)</label>
+              <input type="password" value={codeAuthForm.pw} onChange={(e) => setCodeAuthForm((p) => ({ ...p, pw: e.target.value }))} placeholder="비밀번호 입력" className="w-full border-2 border-slate-300 rounded-xl px-3 py-2 font-black" />
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setShowCodeAuthModal(false)} className="flex-1 bg-slate-200 font-black py-2.5 rounded-xl">취소</button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (codeAuthForm.name.trim() !== '김영덕') return showToast('⚠️ [김영덕] 관리자만 코드를 열람할 수 있습니다.');
+                  if (codeAuthForm.pw !== codePassword) return showToast('⚠️ 비밀번호가 일치하지 않습니다.');
+                  setUserName('김영덕');
+                  setIsCodeUnlocked(true);
+                  setShowCodeAuthModal(false);
+                  showToast('🔓 김영덕 관리자 인증 완료!');
+                  if (typeof pendingCodeAction === 'function') pendingCodeAction();
+                }}
+                className="flex-[1.5] bg-blue-600 text-white font-black py-2.5 rounded-xl"
+              >
+                인증 및 열기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 
@@ -3004,12 +3779,18 @@ export default function App() {
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setStudioTab(t.id)}
+                  onClick={() => {
+                    if (t.id === 'code') {
+                      requireOwnerCodeAuth(() => setStudioTab('code'));
+                    } else {
+                      setStudioTab(t.id);
+                    }
+                  }}
                   className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition ${
                     active ? 'bg-blue-600 text-white shadow' : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  {t.id === 'code' ? (isCodeUnlocked ? <Unlock className="w-3.5 h-3.5 text-emerald-300"/> : <Lock className="w-3.5 h-3.5 text-amber-300"/>) : <Icon className="w-3.5 h-3.5"/>}
                   <span>{t.label}</span>
                 </button>
               );
@@ -3018,6 +3799,19 @@ export default function App() {
 
           {/* 우측 퀵 액션 */}
           <div className="flex items-center gap-1.5">
+           <button
+              type="button"
+              onClick={() => { setNightUnreadCount(0); setShowAlarmModal(true); }}
+              className="relative p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-yellow-300 border border-slate-700"
+              title="야간보안 알람 설정"
+            >
+              <Bell className="w-4 h-4"/>
+              {nightUnreadCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center">
+                  {nightUnreadCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={openCreateVersionModal}
@@ -3119,8 +3913,32 @@ export default function App() {
         )}
 
         {/* ================= TAB 2: 코드 뷰어 및 편집기 ================= */}
-        {studioTab === 'code' && (
+       {studioTab === 'code' && (
+          !isCodeUnlocked || userName.trim() !== '김영덕' ? (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-10 text-center space-y-3">
+              <Lock className="w-10 h-10 text-amber-400 mx-auto"/>
+              <div className="text-base font-black text-white">관리자(김영덕) 전용 코드 영역</div>
+              <p className="text-xs text-slate-400">소스코드는 담당자 [김영덕] 비밀번호 인증 후 열람할 수 있습니다.</p>
+              <button type="button" onClick={() => requireOwnerCodeAuth(() => setStudioTab('code'))} className="px-5 py-2.5 bg-blue-600 text-white rounded-xl text-xs font-black">
+                비밀번호 인증하기
+              </button>
+            </div>
+          ) : (
           <div className="bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden flex flex-col">
+            <div className="px-3 py-2 bg-emerald-950/60 border-b border-emerald-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-black text-emerald-300 flex items-center gap-1.5"><Unlock className="w-3.5 h-3.5"/>김영덕 인증됨 (코드 열람/편집 가능)</span>
+              <div className="flex items-center gap-1.5">
+                {showChangePwBox ? (
+                  <>
+                    <input type="password" value={newCodePwInput} onChange={(e) => setNewCodePwInput(e.target.value)} placeholder="새 비밀번호" className="bg-slate-950 border border-slate-600 rounded-lg px-2 py-1 text-xs text-white w-28" />
+                    <button type="button" onClick={async () => { if (!newCodePwInput.trim()) return; setCodePassword(newCodePwInput.trim()); await idbSetItem('code_lock_pw', newCodePwInput.trim()); setNewCodePwInput(''); setShowChangePwBox(false); showToast('✅ 코드 비밀번호가 변경되었습니다!'); }} className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-black">저장</button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => setShowChangePwBox(true)} className="px-2.5 py-1 bg-slate-800 border border-slate-600 text-slate-200 rounded-lg font-black flex items-center gap-1"><KeyRound className="w-3 h-3"/>비번변경</button>
+                )}
+                <button type="button" onClick={() => { setIsCodeUnlocked(false); setStudioTab('preview'); showToast('🔒 코드 영역이 잠겼습니다.'); }} className="px-2.5 py-1 bg-red-600 text-white rounded-lg font-black">잠그기</button>
+              </div>
+            </div>
             <div className="p-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/80">
               <div className="flex items-center gap-1.5">
                 {[
