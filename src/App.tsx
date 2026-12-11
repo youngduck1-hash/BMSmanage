@@ -985,7 +985,13 @@ export const PAGES = [
   { p: 18, name: '환경개선 사전등록 (AS-IS)' },
   { p: 19, name: '환경개선 결과등록 (TO-BE)' },
   { p: 20, name: '환경개선 결과보고' },
-  { p: 21, name: '수도광열비 현황 (월)' }
+  { p: 21, name: '수광비 종류' },
+  { p: 22, name: '수광비 자료등록 (전기)' },
+  { p: 23, name: '수광비 자료등록 (냉온수기)' },
+  { p: 24, name: '수광비 자료등록 (가스)' },
+  { p: 25, name: '수광비 자료등록 (상하수도)' },
+  { p: 26, name: '수광비 분석 (1)' },
+  { p: 27, name: '수광비 분석 (2)' }
 ];
 
 export default function FacilitiesManagementApp() {
