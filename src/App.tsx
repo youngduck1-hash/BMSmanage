@@ -3872,104 +3872,373 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
       );
     }
 
-    // --- PAGE 27: 수광비 분석(2) (누적 및 월별 상세 비교) ---
-    const activeCat2 = UTILITY_CATEGORIES.find((c) => c.key === an2Category) || UTILITY_CATEGORIES[0];
-    const mMin = Math.min(an2MonthStart, an2MonthEnd);
-    const mMax = Math.max(an2MonthStart, an2MonthEnd);
-    const monthsSlice = UTILITY_MONTHS.filter((m) => m >= mMin && m <= mMax);
-    const cumUA = sumRange(utilityBook[activeCat2.key].usage[anYearA], mMin, mMax);
-    const cumUB = sumRange(utilityBook[activeCat2.key].usage[anYearB], mMin, mMax);
-    const cumCA = sumRange(utilityBook[activeCat2.key].cost[anYearA], mMin, mMax);
-    const cumCB = sumRange(utilityBook[activeCat2.key].cost[anYearB], mMin, mMax);
+  // --- PAGE 27: 수광비 분석(2) (누적 및 월별 상세 비교) ---
+    if (page === 27) {
+      const activeCat2 = UTILITY_CATEGORIES.find((c) => c.key === an2Category) || UTILITY_CATEGORIES[0];
+      const mMin = Math.min(an2MonthStart, an2MonthEnd);
+      const mMax = Math.max(an2MonthStart, an2MonthEnd);
+      const monthsSlice = UTILITY_MONTHS.filter((m) => m >= mMin && m <= mMax);
+      const cumUA = sumRange(utilityBook[activeCat2.key].usage[anYearA], mMin, mMax);
+      const cumUB = sumRange(utilityBook[activeCat2.key].usage[anYearB], mMin, mMax);
+      const cumCA = sumRange(utilityBook[activeCat2.key].cost[anYearA], mMin, mMax);
+      const cumCB = sumRange(utilityBook[activeCat2.key].cost[anYearB], mMin, mMax);
 
-    const exportAn2 = (mode) => {
-      const mRows = monthsSlice
-        .map((m) => {
-          const uA = utilityBook[activeCat2.key].usage[anYearA][m - 1];
-          const uB = utilityBook[activeCat2.key].usage[anYearB][m - 1];
-          return `<tr><td><b>${m}월</b></td><td>${uA === null ? '-' : formatComma(uA)}</td><td>${uB === null ? '-' : formatComma(uB)}</td><td>${fmtDiffPct(uA, uB)}</td><td>${fmtDiffVal(uA, uB)}</td></tr>`;
-        })
-        .join('');
-      exportHtmlReport(mode, `수광비분석2_${activeCat2.label}_${anYearA}vs${anYearB}.html`, `(${branchName}) 수광비 분석(2)`, `<h2>(${branchName}) 수광비 월별 분석 - ${activeCat2.label} (${mMin}월~${mMax}월)</h2><table><thead><tr><th>구분</th><th>${anYearA}</th><th>${anYearB}</th><th>성장률</th><th>증감</th></tr></thead><tbody><tr><td><b>누적(합계)</b></td><td>${cumUA === null ? '-' : formatComma(cumUA)}</td><td>${cumUB === null ? '-' : formatComma(cumUB)}</td><td>${fmtDiffPct(cumUA, cumUB)}</td><td>${fmtDiffVal(cumUA, cumUB)}</td></tr>${mRows}</tbody></table>`);
+      const exportAn2 = (mode) => {
+        const mRows = monthsSlice
+          .map((m) => {
+            const uA = utilityBook[activeCat2.key].usage[anYearA][m - 1];
+            const uB = utilityBook[activeCat2.key].usage[anYearB][m - 1];
+            return `<tr><td><b>${m}월</b></td><td>${uA === null ? '-' : formatComma(uA)}</td><td>${uB === null ? '-' : formatComma(uB)}</td><td>${fmtDiffPct(uA, uB)}</td><td>${fmtDiffVal(uA, uB)}</td></tr>`;
+          })
+          .join('');
+        exportHtmlReport(mode, `수광비분석2_${activeCat2.label}_${anYearA}vs${anYearB}.html`, `(${branchName}) 수광비 분석(2)`, `<h2>(${branchName}) 수광비 월별 분석 - ${activeCat2.label} (${mMin}월~${mMax}월)</h2><table><thead><tr><th>구분</th><th>${anYearA}</th><th>${anYearB}</th><th>성장률</th><th>증감</th></tr></thead><tbody><tr><td><b>누적(합계)</b></td><td>${cumUA === null ? '-' : formatComma(cumUA)}</td><td>${cumUB === null ? '-' : formatComma(cumUB)}</td><td>${fmtDiffPct(cumUA, cumUB)}</td><td>${fmtDiffVal(cumUA, cumUB)}</td></tr>${mRows}</tbody></table>`);
+      };
+
+      return (
+        <PageShell deviceMode={previewDevice}>
+          <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2 shadow">수광비 분석(2)</div>
+          <div className="grid grid-cols-4 gap-1 mb-2">
+            {UTILITY_CATEGORIES.map((c) => (
+              <button key={c.key} type="button" onClick={() => setAn2Category(c.key)} className={`py-1.5 rounded-xl text-[11px] font-black ${an2Category === c.key ? 'bg-[#2952ff] text-white' : 'bg-slate-200 text-slate-800'}`}>{c.label}</button>
+            ))}
+          </div>
+          <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-2 mb-2 flex items-center gap-2 text-xs font-black">
+            <div className="bg-slate-900 text-white px-2.5 py-3.5 rounded-xl shrink-0">기간</div>
+            <div className="flex-1 space-y-1">
+              <div className="flex items-center gap-1.5">
+                <span className="bg-slate-900 text-white px-2 py-0.5 rounded">년도</span>
+                <select value={anYearA} onChange={(e) => setAnYearA(e.target.value)} className="bg-[#2952ff] text-white rounded px-1.5 py-0.5">{UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+                <span>Vs</span>
+                <select value={anYearB} onChange={(e) => setAnYearB(e.target.value)} className="bg-sky-100 border rounded px-1.5 py-0.5">{UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="bg-slate-900 text-white px-2.5 py-0.5 rounded">월</span>
+                <select value={an2MonthStart} onChange={(e) => setAn2MonthStart(Number(e.target.value))} className="bg-[#2952ff] text-white rounded px-1.5 py-0.5">{UTILITY_MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}</select>
+                <span>월 ~</span>
+                <select value={an2MonthEnd} onChange={(e) => setAn2MonthEnd(Number(e.target.value))} className="bg-[#2952ff] text-white rounded px-1.5 py-0.5">{UTILITY_MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}</select>
+                <span>월</span>
+              </div>
+            </div>
+          </div>
+          <div className="flex-1 overflow-y-auto space-y-1.5 max-h-[340px] mb-2 text-[10.5px]">
+            <div className="grid grid-cols-[54px_28px_1fr_1fr_48px_54px] gap-1 text-center font-black bg-sky-100 py-1.5 rounded-xl">
+              <span>구분</span><span>단위</span><span>{anYearA}</span><span>{anYearB}</span><span>성장률</span><span>증감</span>
+            </div>
+            {[
+              { label: '누적\n(합계)', uA: cumUA, uB: cumUB, cA: cumCA, cB: cumCB, highlight: true },
+              ...monthsSlice.map((m) => ({
+                label: `${m}월`,
+                uA: utilityBook[activeCat2.key].usage[anYearA][m - 1],
+                uB: utilityBook[activeCat2.key].usage[anYearB][m - 1],
+                cA: utilityBook[activeCat2.key].cost[anYearA][m - 1],
+                cB: utilityBook[activeCat2.key].cost[anYearB][m - 1],
+                highlight: false
+              }))
+            ].map((row) => (
+              <div key={row.label} className="grid grid-cols-[54px_1fr] gap-1 items-stretch">
+                <div className={`rounded-xl font-black text-center flex items-center justify-center whitespace-pre-line p-1 ${row.highlight ? 'bg-slate-700 text-white' : 'bg-slate-300 text-slate-900'}`}>
+                  {row.label}
+                </div>
+                <div className="space-y-0.5">
+                  <div className="grid grid-cols-[28px_1fr_1fr_48px_54px] gap-1 text-center font-black bg-amber-50 border rounded-lg py-1 items-center">
+                    <span className="text-[9px] text-slate-600">{activeCat2.unit}</span>
+                    <span>{row.uA === null ? '-' : formatComma(row.uA)}</span>
+                    <span>{row.uB === null ? '-' : formatComma(row.uB)}</span>
+                    <span className="text-blue-700">{fmtDiffPct(row.uA, row.uB)}</span>
+                    <span className="text-blue-700">{fmtDiffVal(row.uA, row.uB)}</span>
+                  </div>
+                  <div className="grid grid-cols-[28px_1fr_1fr_48px_54px] gap-1 text-center font-black bg-yellow-50 border rounded-lg py-1 items-center">
+                    <span className="text-[9px] text-slate-600">백만</span>
+                    <span>{row.cA === null ? '-' : (row.cA / 1e6).toFixed(1)}</span>
+                    <span>{row.cB === null ? '-' : (row.cB / 1e6).toFixed(1)}</span>
+                    <span className="text-red-600">{fmtDiffPct(row.cA, row.cB)}</span>
+                    <span className="text-red-600">{fmtDiffVal(row.cA, row.cB, true)}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 mb-2.5">
+            <button type="button" onClick={() => exportAn2('share')} className="bg-amber-300 font-black py-2 rounded-xl text-[11px]">공유(.html)</button>
+            <button type="button" onClick={() => exportAn2('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html(다운)</button>
+            <button type="button" onClick={() => exportAn2('print')} className="bg-sky-500 text-white font-black py-2 rounded-xl text-[11px]">인쇄</button>
+          </div>
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setPage(26)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
+            <button type="button" onClick={() => { setAn3Category(an2Category); setPage(28); }} className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-lg shadow-lg">분석(3) 그래프 →</button>
+          </div>
+          {renderFooterBar()}
+        </PageShell>
+      );
+    }
+
+    // --- PAGE 28: 수광비 분석(3) (월별 그래프 + 금년/전년 평균선 및 숨기기) ---
+    const activeCat3 = UTILITY_CATEGORIES.find((c) => c.key === an3Category) || UTILITY_CATEGORIES[0];
+    const cat3Data = utilityBook[activeCat3.key];
+
+    const getSeries = (year) =>
+      UTILITY_MONTHS.map((_, idx) => {
+        if (an3Metric === 'usage') return cat3Data.usage[year][idx];
+        if (an3Metric === 'cost') return cat3Data.cost[year][idx];
+        return calcUnitPriceValue(cat3Data.cost[year][idx], cat3Data.usage[year][idx]);
+      });
+
+    const seriesA = getSeries(anYearA);
+    const seriesB = getSeries(anYearB);
+
+    const calcSeriesAvg = (arr, year) => {
+      if (an3Metric === 'unitPrice') return calcAnnualUnitPrice(cat3Data.cost[year], cat3Data.usage[year]);
+      const nums = arr.filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number);
+      if (!nums.length) return null;
+      return nums.reduce((s, n) => s + n, 0) / nums.length;
+    };
+
+    const avgA = calcSeriesAvg(seriesA, anYearA);
+    const avgB = calcSeriesAvg(seriesB, anYearB);
+
+    const allNums = [...seriesA, ...seriesB, avgA, avgB].filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number);
+    const maxVal = allNums.length ? Math.max(...allNums) * 1.15 : 100;
+    const safeMax = maxVal > 0 ? maxVal : 100;
+
+    const metricLabel = an3Metric === 'usage' ? `사용량 (${activeCat3.unit})` : an3Metric === 'cost' ? '금액 (원)' : '단가 (원)';
+    const fmtGraphVal = (v) => {
+      if (v === null || v === undefined || !Number.isFinite(Number(v))) return '-';
+      if (an3Metric === 'unitPrice') return formatUnitPrice(v, activeCat3.priceDecimals);
+      return formatComma(Math.round(Number(v)));
+    };
+    const fmtAxisTick = (v) => {
+      if (v >= 100000000) return `${(v / 100000000).toFixed(1)}억`;
+      if (v >= 1000000) return `${(v / 1000000).toFixed(1)}M`;
+      if (v >= 10000) return `${Math.round(v / 1000)}K`;
+      return formatComma(Math.round(v));
+    };
+
+    // SVG 좌표 계산 (가로 1~12월, 세로 0~safeMax)
+    const svgW = 350;
+    const svgH = 225;
+    const padL = 44;
+    const padR = 10;
+    const padT = 18;
+    const padB = 26;
+    const plotW = svgW - padL - padR;
+    const plotH = svgH - padT - padB;
+    const slotW = plotW / 12;
+    const barW = Math.max(6, slotW * 0.34);
+    const toY = (v) => padT + plotH - (Math.max(0, Number(v)) / safeMax) * plotH;
+
+    const selMIdx = selectedGraphMonth !== null ? selectedGraphMonth : null;
+
+    const exportAn3 = (mode) => {
+      const tableRows = UTILITY_MONTHS.map((m, idx) => {
+        const a = seriesA[idx];
+        const b = seriesB[idx];
+        return `<tr><td><b>${m}월</b></td><td>${fmtGraphVal(a)}</td><td>${fmtGraphVal(b)}</td><td>${fmtDiffPct(a, b)}</td></tr>`;
+      }).join('');
+      const svgBars = UTILITY_MONTHS.map((m, idx) => {
+        const gx = padL + idx * slotW;
+        const a = seriesA[idx];
+        const b = seriesB[idx];
+        const barB = b !== null && b !== undefined ? `<rect x="${(gx + 2).toFixed(1)}" y="${toY(b).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, padT + plotH - toY(b)).toFixed(1)}" fill="#fb923c" rx="2"/>` : '';
+        const barA = a !== null && a !== undefined ? `<rect x="${(gx + 2 + barW + 1).toFixed(1)}" y="${toY(a).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, padT + plotH - toY(a)).toFixed(1)}" fill="#2563eb" rx="2"/>` : '';
+        return `${barB}${barA}<text x="${(gx + slotW / 2).toFixed(1)}" y="${svgH - 8}" font-size="9" text-anchor="middle" fill="#334155">${m}월</text>`;
+      }).join('');
+      const avgLinesSvg = showAvgLines
+        ? `${avgB !== null ? `<line x1="${padL}" y1="${toY(avgB).toFixed(1)}" x2="${svgW - padR}" y2="${toY(avgB).toFixed(1)}" stroke="#ea580c" stroke-width="1.6" stroke-dasharray="4 3"/>` : ''}${avgA !== null ? `<line x1="${padL}" y1="${toY(avgA).toFixed(1)}" x2="${svgW - padR}" y2="${toY(avgA).toFixed(1)}" stroke="#1d4ed8" stroke-width="1.8" stroke-dasharray="4 3"/>` : ''}`
+        : '';
+      const chartHtml = `<div style="text-align:center;margin-bottom:10px;"><svg viewBox="0 0 ${svgW} ${svgH}" width="620" height="390" style="border:1px solid #cbd5e1;border-radius:10px;background:#fff;"><line x1="${padL}" y1="${padT + plotH}" x2="${svgW - padR}" y2="${padT + plotH}" stroke="#64748b"/>${svgBars}${avgLinesSvg}</svg><div style="font-size:11px;font-weight:bold;margin-top:4px;">■ ${anYearA}년 (평균: ${fmtGraphVal(avgA)}) &nbsp;|&nbsp; ■ ${anYearB}년 (평균: ${fmtGraphVal(avgB)})</div></div>`;
+      exportHtmlReport(
+        mode,
+        `수광비분석3_그래프_${activeCat3.label}_${anYearA}vs${anYearB}.html`,
+        `(${branchName}) 수광비 분석(3) 그래프`,
+        `<h2>(${branchName}) 수광비 분석(3) 그래프 - ${activeCat3.label} [${metricLabel}]</h2>${chartHtml}<table><thead><tr><th>월</th><th>${anYearA}년</th><th>${anYearB}년</th><th>전년대비</th></tr></thead><tbody><tr><td><b>연평균</b></td><td><b>${fmtGraphVal(avgA)}</b></td><td><b>${fmtGraphVal(avgB)}</b></td><td><b>${fmtDiffPct(avgA, avgB)}</b></td></tr>${tableRows}</tbody></table>`
+      );
     };
 
     return (
       <PageShell deviceMode={previewDevice}>
-        <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2 shadow">수광비 분석(2)</div>
-        <div className="grid grid-cols-4 gap-1 mb-2">
+        <div className="bg-[#1f497d] text-white text-xl font-black py-3 rounded-2xl text-center mb-2 shadow">수광비 분석(3) 그래프</div>
+
+        {/* 1) 항목 선택 (전기 / 냉온수기 / 가스 / 상하수도) */}
+        <div className="grid grid-cols-4 gap-1 mb-1.5">
           {UTILITY_CATEGORIES.map((c) => (
-            <button key={c.key} type="button" onClick={() => setAn2Category(c.key)} className={`py-1.5 rounded-xl text-[11px] font-black ${an2Category === c.key ? 'bg-[#2952ff] text-white' : 'bg-slate-200 text-slate-800'}`}>{c.label}</button>
+            <button
+              key={c.key}
+              type="button"
+              onClick={() => { setAn3Category(c.key); setSelectedGraphMonth(null); }}
+              className={`py-1.5 rounded-xl text-[11px] font-black ${an3Category === c.key ? 'bg-[#2952ff] text-white shadow' : 'bg-slate-200 text-slate-800'}`}
+            >
+              {c.label}
+            </button>
           ))}
         </div>
-        <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-2 mb-2 flex items-center gap-2 text-xs font-black">
-          <div className="bg-slate-900 text-white px-2.5 py-3.5 rounded-xl shrink-0">기간</div>
-          <div className="flex-1 space-y-1">
-            <div className="flex items-center gap-1.5">
-              <span className="bg-slate-900 text-white px-2 py-0.5 rounded">년도</span>
-              <select value={anYearA} onChange={(e) => setAnYearA(e.target.value)} className="bg-[#2952ff] text-white rounded px-1.5 py-0.5">{UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}</select>
-              <span>Vs</span>
-              <select value={anYearB} onChange={(e) => setAnYearB(e.target.value)} className="bg-sky-100 border rounded px-1.5 py-0.5">{UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}</option>)}</select>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="bg-slate-900 text-white px-2.5 py-0.5 rounded">월</span>
-              <select value={an2MonthStart} onChange={(e) => setAn2MonthStart(Number(e.target.value))} className="bg-[#2952ff] text-white rounded px-1.5 py-0.5">{UTILITY_MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}</select>
-              <span>월 ~</span>
-              <select value={an2MonthEnd} onChange={(e) => setAn2MonthEnd(Number(e.target.value))} className="bg-[#2952ff] text-white rounded px-1.5 py-0.5">{UTILITY_MONTHS.map((m) => <option key={m} value={m}>{m}</option>)}</select>
-              <span>월</span>
-            </div>
-          </div>
-        </div>
-        <div className="flex-1 overflow-y-auto space-y-1.5 max-h-[340px] mb-2 text-[10.5px]">
-          <div className="grid grid-cols-[54px_28px_1fr_1fr_48px_54px] gap-1 text-center font-black bg-sky-100 py-1.5 rounded-xl">
-            <span>구분</span><span>단위</span><span>{anYearA}</span><span>{anYearB}</span><span>성장률</span><span>증감</span>
-          </div>
+
+        {/* 2) 세로축 지표 선택 (사용량 / 금액 / 단가) */}
+        <div className="grid grid-cols-3 gap-1 mb-2">
           {[
-            { label: '누적\n(합계)', uA: cumUA, uB: cumUB, cA: cumCA, cB: cumCB, highlight: true },
-            ...monthsSlice.map((m) => ({
-              label: `${m}월`,
-              uA: utilityBook[activeCat2.key].usage[anYearA][m - 1],
-              uB: utilityBook[activeCat2.key].usage[anYearB][m - 1],
-              cA: utilityBook[activeCat2.key].cost[anYearA][m - 1],
-              cB: utilityBook[activeCat2.key].cost[anYearB][m - 1],
-              highlight: false
-            }))
-          ].map((row) => (
-            <div key={row.label} className="grid grid-cols-[54px_1fr] gap-1 items-stretch">
-              <div className={`rounded-xl font-black text-center flex items-center justify-center whitespace-pre-line p-1 ${row.highlight ? 'bg-slate-700 text-white' : 'bg-slate-300 text-slate-900'}`}>
-                {row.label}
-              </div>
-              <div className="space-y-0.5">
-                <div className="grid grid-cols-[28px_1fr_1fr_48px_54px] gap-1 text-center font-black bg-amber-50 border rounded-lg py-1 items-center">
-                  <span className="text-[9px] text-slate-600">{activeCat2.unit}</span>
-                  <span>{row.uA === null ? '-' : formatComma(row.uA)}</span>
-                  <span>{row.uB === null ? '-' : formatComma(row.uB)}</span>
-                  <span className="text-blue-700">{fmtDiffPct(row.uA, row.uB)}</span>
-                  <span className="text-blue-700">{fmtDiffVal(row.uA, row.uB)}</span>
-                </div>
-                <div className="grid grid-cols-[28px_1fr_1fr_48px_54px] gap-1 text-center font-black bg-yellow-50 border rounded-lg py-1 items-center">
-                  <span className="text-[9px] text-slate-600">백만</span>
-                  <span>{row.cA === null ? '-' : (row.cA / 1e6).toFixed(1)}</span>
-                  <span>{row.cB === null ? '-' : (row.cB / 1e6).toFixed(1)}</span>
-                  <span className="text-red-600">{fmtDiffPct(row.cA, row.cB)}</span>
-                  <span className="text-red-600">{fmtDiffVal(row.cA, row.cB, true)}</span>
-                </div>
-              </div>
-            </div>
+            { k: 'usage', l: `사용량(${activeCat3.unit})` },
+            { k: 'cost', l: '금액(원)' },
+            { k: 'unitPrice', l: '단가(원)' }
+          ].map((m) => (
+            <button
+              key={m.k}
+              type="button"
+              onClick={() => { setAn3Metric(m.k); setSelectedGraphMonth(null); }}
+              className={`py-1.5 rounded-xl text-[11px] font-black border ${
+                an3Metric === m.k ? 'bg-slate-900 text-yellow-300 border-slate-900' : 'bg-white text-slate-700 border-slate-300'
+              }`}
+            >
+              {m.l}
+            </button>
           ))}
         </div>
+
+        {/* 3) 년도 비교 선택 + 평균선 (숨기기/보이기) 토글 */}
+        <div className="bg-slate-100 border border-slate-300 rounded-2xl p-2 mb-2 flex items-center justify-between gap-1.5 text-[11px] font-black">
+          <div className="flex items-center gap-1">
+            <select value={anYearA} onChange={(e) => setAnYearA(e.target.value)} className="bg-[#2952ff] text-white rounded-lg px-1.5 py-1 font-black">
+              {UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}년</option>)}
+            </select>
+            <span>Vs</span>
+            <select value={anYearB} onChange={(e) => setAnYearB(e.target.value)} className="bg-orange-400 text-white rounded-lg px-1.5 py-1 font-black">
+              {UTILITY_YEARS.map((y) => <option key={y} value={y}>{y}년</option>)}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAvgLines((v) => !v)}
+            className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black border transition ${
+              showAvgLines ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-white text-slate-600 border-slate-400'
+            }`}
+          >
+            {showAvgLines ? '평균선 숨기기' : '평균선 보이기'}
+          </button>
+        </div>
+
+        {/* 4) 월별(1~12월) 비교 그래프 + 평균 라인 */}
+        <div className="border-2 border-slate-200 rounded-2xl p-2 bg-white mb-2">
+          <div className="flex items-center justify-between text-[10px] font-black mb-1 px-1">
+            <span className="text-slate-600">세로: {metricLabel}</span>
+            <div className="flex items-center gap-2">
+              <span className="flex items-center gap-1 text-blue-700"><span className="w-2.5 h-2.5 rounded-sm bg-blue-600 inline-block" />{anYearA}</span>
+              <span className="flex items-center gap-1 text-orange-600"><span className="w-2.5 h-2.5 rounded-sm bg-orange-400 inline-block" />{anYearB}</span>
+            </div>
+          </div>
+
+          <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-auto select-none">
+            {/* Y축 가로 가이드라인 및 눈금 */}
+            {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+              const val = safeMax * ratio;
+              const y = toY(val);
+              return (
+                <g key={ratio}>
+                  <line x1={padL} y1={y} x2={svgW - padR} y2={y} stroke={ratio === 0 ? '#64748b' : '#e2e8f0'} strokeWidth={ratio === 0 ? 1.2 : 1} />
+                  <text x={padL - 4} y={y + 3} fontSize="8.5" textAnchor="end" fill="#64748b" fontWeight="bold">
+                    {fmtAxisTick(val)}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* 1~12월 막대 */}
+            {UTILITY_MONTHS.map((m, idx) => {
+              const gx = padL + idx * slotW;
+              const valB = seriesB[idx];
+              const valA = seriesA[idx];
+              const isSelected = selMIdx === idx;
+              return (
+                <g key={m} onClick={() => setSelectedGraphMonth(isSelected ? null : idx)} className="cursor-pointer">
+                  <rect x={gx} y={padT} width={slotW} height={plotH} fill={isSelected ? 'rgba(59,130,246,0.10)' : 'transparent'} />
+                  {valB !== null && valB !== undefined && (
+                    <rect
+                      x={gx + (slotW - barW * 2 - 1) / 2}
+                      y={toY(valB)}
+                      width={barW}
+                      height={Math.max(1.5, padT + plotH - toY(valB))}
+                      fill="#fb923c"
+                      rx="2"
+                    />
+                  )}
+                  {valA !== null && valA !== undefined && (
+                    <rect
+                      x={gx + (slotW - barW * 2 - 1) / 2 + barW + 1}
+                      y={toY(valA)}
+                      width={barW}
+                      height={Math.max(1.5, padT + plotH - toY(valA))}
+                      fill="#2563eb"
+                      rx="2"
+                    />
+                  )}
+                  <text x={gx + slotW / 2} y={svgH - 8} fontSize="8.5" textAnchor="middle" fill={isSelected ? '#1d4ed8' : '#334155'} fontWeight="900">
+                    {m}월
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* 금년·전년 평균 라인 (숨기기 토글 연동) */}
+            {showAvgLines && avgB !== null && (
+              <g>
+                <line x1={padL} y1={toY(avgB)} x2={svgW - padR} y2={toY(avgB)} stroke="#ea580c" strokeWidth="1.6" strokeDasharray="4 3" />
+                <rect x={svgW - padR - 86} y={Math.max(padT, toY(avgB) - 13)} width="84" height="12" rx="3" fill="#fff7ed" stroke="#fb923c" strokeWidth="0.8" />
+                <text x={svgW - padR - 44} y={Math.max(padT + 9, toY(avgB) - 4)} fontSize="7.8" textAnchor="middle" fill="#c2410c" fontWeight="900">
+                  {anYearB.slice(-2)}평균 {fmtGraphVal(avgB)}
+                </text>
+              </g>
+            )}
+            {showAvgLines && avgA !== null && (
+              <g>
+                <line x1={padL} y1={toY(avgA)} x2={svgW - padR} y2={toY(avgA)} stroke="#1d4ed8" strokeWidth="1.8" strokeDasharray="4 3" />
+                <rect x={padL + 2} y={Math.max(padT, toY(avgA) - 13)} width="84" height="12" rx="3" fill="#eff6ff" stroke="#3b82f6" strokeWidth="0.8" />
+                <text x={padL + 44} y={Math.max(padT + 9, toY(avgA) - 4)} fontSize="7.8" textAnchor="middle" fill="#1d4ed8" fontWeight="900">
+                  {anYearA.slice(-2)}평균 {fmtGraphVal(avgA)}
+                </text>
+              </g>
+            )}
+          </svg>
+
+          {!allNums.length && (
+            <div className="text-center text-[11px] font-bold text-slate-400 py-1">
+              선택한 지표({metricLabel})에 입력된 자료가 없습니다. 22~25P에서 자료를 먼저 등록해주세요.
+            </div>
+          )}
+        </div>
+
+        {/* 5) 평균 요약 & 선택한 월 상세 수치 */}
+        <div className="grid grid-cols-2 gap-1.5 mb-2 text-[10.5px]">
+          <div className="bg-blue-50 border border-blue-200 rounded-xl p-2 text-center">
+            <div className="font-bold text-blue-700">{anYearA}년 평균</div>
+            <div className="font-black text-sm text-blue-900">{fmtGraphVal(avgA)}</div>
+          </div>
+          <div className="bg-orange-50 border border-orange-200 rounded-xl p-2 text-center">
+            <div className="font-bold text-orange-700">{anYearB}년 평균 ({fmtDiffPct(avgA, avgB)})</div>
+            <div className="font-black text-sm text-orange-900">{fmtGraphVal(avgB)}</div>
+          </div>
+        </div>
+
+        {selMIdx !== null ? (
+          <div className="bg-slate-900 text-white rounded-xl px-3 py-2 mb-2 text-[11px] flex items-center justify-between">
+            <span className="font-black text-yellow-300">{selMIdx + 1}월 상세</span>
+            <span className="font-bold">
+              {anYearA}: <b>{fmtGraphVal(seriesA[selMIdx])}</b> / {anYearB}: <b>{fmtGraphVal(seriesB[selMIdx])}</b> ({fmtDiffPct(seriesA[selMIdx], seriesB[selMIdx])})
+            </span>
+          </div>
+        ) : (
+          <div className="text-center text-[10px] font-bold text-slate-500 mb-2">※ 그래프의 월(1~12월)을 터치하면 상세 수치가 표시됩니다.</div>
+        )}
+
         <div className="grid grid-cols-3 gap-1.5 mb-2.5">
-          <button type="button" onClick={() => exportAn2('share')} className="bg-amber-300 font-black py-2 rounded-xl text-[11px]">공유(.html)</button>
-          <button type="button" onClick={() => exportAn2('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html(다운)</button>
-          <button type="button" onClick={() => exportAn2('print')} className="bg-sky-500 text-white font-black py-2 rounded-xl text-[11px]">인쇄</button>
+          <button type="button" onClick={() => exportAn3('share')} className="bg-amber-300 font-black py-2 rounded-xl text-[11px]">공유(.html)</button>
+          <button type="button" onClick={() => exportAn3('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html(다운)</button>
+          <button type="button" onClick={() => exportAn3('print')} className="bg-sky-500 text-white font-black py-2 rounded-xl text-[11px]">인쇄</button>
         </div>
         <div className="flex gap-3">
-          <button type="button" onClick={() => setPage(26)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
+          <button type="button" onClick={() => setPage(27)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
           <button type="button" onClick={() => setPage(2)} className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-xl shadow-lg">다음(홈) →</button>
         </div>
         {renderFooterBar()}
       </PageShell>
-    );    
-  };
+    );
+  };  
 
   // ============================================================================
   // 9. 스튜디오 워크스페이스 뷰: 코드 / 내보내기 / 버전 히스토리
