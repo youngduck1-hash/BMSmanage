@@ -1187,8 +1187,12 @@ export default function App() {
   });
   const [nightUnreadCount, setNightUnreadCount] = useState(1);
   const [showAlarmModal, setShowAlarmModal] = useState(false);
-  const [newAlarmTime, setNewAlarmTime] = useState('23:00');
+const [newAlarmTime, setNewAlarmTime] = useState('23:00');
   const lastFiredMinuteRef = useRef('');
+  const nightAlarmRef = useRef(nightAlarmConfig);
+  useEffect(() => {
+    nightAlarmRef.current = nightAlarmConfig;
+  }, [nightAlarmConfig]);
   const [showAppShareModal, setShowAppShareModal] = useState(false);
   const [notifPermission, setNotifPermission] = useState(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
@@ -1427,12 +1431,13 @@ export default function App() {
           return merged;
         });
         if (isCloudLoadedRef.current && hasRemoteUpdate) {
-  setNightUnreadCount((c) => c + 1);
-  if (nightAlarmConfig.enabled && nightAlarmConfig.onRemoteNew) {
-    playAlarmChime(nightAlarmConfig.sound, nightAlarmConfig.vibrate);
-  }
-  showToast('🔔 다른 기기의 야간보안 점검 기록이 반영되었습니다!');
-}
+          const cfg = nightAlarmRef.current;
+          setNightUnreadCount((c) => c + 1);
+          if (cfg.enabled && cfg.onRemoteNew) {
+            playAlarmChime(cfg.sound, cfg.vibrate);
+          }
+          showToast('🔔 다른 기기의 야간보안 점검 기록이 반영되었습니다!');
+        }
         },
       (err) => setCloudErrorMsg(formatFirebaseError(err))
     );
@@ -2082,7 +2087,7 @@ export default function App() {
                     <span>{m.label}</span>
                   </div>
                  <div className="flex items-center gap-1.5">
-                    {m.id === 2 && nightUnreadCount > 0 && (
+                    {m.id === 2 && nightAlarmConfig.enabled && nightUnreadCount > 0 && (
                       <span className="min-w-[24px] h-6 px-1.5 rounded-full bg-red-600 text-white text-xs font-black flex items-center justify-center shadow">
                         {nightUnreadCount}
                       </span>
@@ -3866,7 +3871,6 @@ export default function App() {
         </div>
       )}
     </>
-    </>
   );
 
   // ============================================================================
@@ -3972,7 +3976,7 @@ export default function App() {
               title="야간보안 알람 설정"
             >
               <Bell className="w-4 h-4"/>
-              {nightUnreadCount > 0 && (
+              {nightAlarmConfig.enabled && nightUnreadCount > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center">
                   {nightUnreadCount}
                 </span>
