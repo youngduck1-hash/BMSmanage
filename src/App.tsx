@@ -206,7 +206,7 @@ if (isValidFirebaseConfig(initialFirebaseConfig)) {
 }
 
 const APP_ID = rawEnvAppId;
-const CURRENT_BUILD_VERSION = 'v11.6.0';
+const CURRENT_BUILD_VERSION = 'v11.6.1';
 const CURRENT_BUILD_TITLE = '수광비 21~27P·엑셀 붙여넣기·야간보안 알람·코드잠금 반영';
 const WORKREQ_DIRECT_URL = 'https://bms-manage.vercel.app/?form=workreq#workreq';
 
