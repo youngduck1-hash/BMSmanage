@@ -206,8 +206,15 @@ if (isValidFirebaseConfig(initialFirebaseConfig)) {
 }
 
 const APP_ID = rawEnvAppId;
-const CURRENT_BUILD_VERSION = 'v11.6.2';
-const CURRENT_BUILD_TITLE = '수광비 21~27P·엑셀 붙여넣기·야간보안 알람·코드잠금 반영';
+const BASE_BUILD_VERSION = 'v11.6.2';
+const AUTO_BUILD_ID = process.env.REACT_APP_BUILD_ID || '';
+const CURRENT_BUILD_VERSION = AUTO_BUILD_ID
+  ? `${BASE_BUILD_VERSION} (${AUTO_BUILD_ID})`
+  : BASE_BUILD_VERSION;
+const CURRENT_BUILD_TITLE =
+  (process.env.REACT_APP_COMMIT_MSG && process.env.REACT_APP_COMMIT_MSG !== 'Update App.tsx'
+    ? process.env.REACT_APP_COMMIT_MSG
+    : '') || '오프닝 화면 적용 및 시스템 자동 버전업';
 const WORKREQ_DIRECT_URL = 'https://bms-manage.vercel.app/?form=workreq#workreq';
 
 // ============================================================================
