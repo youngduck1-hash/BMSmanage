@@ -2,9 +2,9 @@
 // Facilities Management Studio & App (v11.2.0)
 // 구성: 첨부 시설관리 앱 전 페이지(1P~21P) + 실시간 미리보기 + 코드 뷰어/편집기 + 내보내기 + 버전 히스토리 관리
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
-import { getFirestore, doc, setDoc, getDocs, onSnapshot, collection } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, doc, setDoc, getDocs, onSnapshot, collection } from 'firebase/firestore';
 import {
   Save,
   CheckCircle,
@@ -139,27 +139,69 @@ const formatFirebaseError = (err) => {
     return `[${code}] Firestore 보안 규칙에서 읽기/쓰기 권한이 차단되었습니다.`;
   }
   if (code.includes('unauthorized-domain')) {
-    return `[${code}] Firebase Authentication > 승인된 도메인에 현재 주소를 추가해주세요.`;
+    return `[${code}] Firebase Authentication > 승인된 도메인에 현재 주소(bms-manage.vercel.app)를 추가해주세요.`;
   }
-  if (code.includes('operation-not-allowed')) {
+  if (code.includes('operation-not-allowed') || code.includes('admin-restricted-operation')) {
     return `[${code}] Firebase Authentication > 익명(Anonymous) 로그인을 활성화해주세요.`;
   }
+  if (code.includes('api-key-not-valid')) {
+    return `[${code}] Firebase apiKey가 올바르지 않습니다.`;
+  }
   return code ? `[${code}] ${msg}` : msg;
+};
+
+// JSON / JS 객체 형태 모두 안전하게 파싱
+const parseFirebaseConfigFlexible = (raw) => {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const direct = safeParseJson(text);
+  if (isValidFirebaseConfig(direct)) return direct;
+  try {
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start === -1 || end === -1 || end <= start) return null;
+    const objStr = text
+      .slice(start, end + 1)
+      .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?\s*:/g, '"$2":')
+      .replace(/'/g, '"')
+      .replace(/,\s*}/g, '}');
+    const parsed = JSON.parse(objStr);
+    return isValidFirebaseConfig(parsed) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+// 중복 앱 충돌 방지 + 사내망/모바일 LongPolling 자동 감지 초기화
+const createFirebaseHandles = (cfg, name = '[DEFAULT]') => {
+  const existing = getApps().find((a) => a.name === name);
+  const app = existing || (name === '[DEFAULT]' ? initializeApp(cfg) : initializeApp(cfg, name));
+  let auth = null;
+  try {
+    auth = getAuth(app);
+  } catch (e) {}
+  let db = null;
+  try {
+    db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+  } catch (e) {
+    db = getFirestore(app);
+  }
+  return { app, auth, db };
 };
 
 let fbApp = null;
 let fbAuth = null;
 let fbDb = null;
+let fbInitError = '';
 
 if (isValidFirebaseConfig(initialFirebaseConfig)) {
   try {
-    fbApp = initializeApp(initialFirebaseConfig);
-    fbAuth = getAuth(fbApp);
-    fbDb = getFirestore(fbApp);
+    const handles = createFirebaseHandles(initialFirebaseConfig, '[DEFAULT]');
+    fbApp = handles.app;
+    fbAuth = handles.auth;
+    fbDb = handles.db;
   } catch (e) {
-    fbApp = null;
-    fbAuth = null;
-    fbDb = null;
+    fbInitError = formatFirebaseError(e);
   }
 }
 
@@ -1142,7 +1184,9 @@ export default function App() {
   const [activeProjectId, setActiveProjectId] = useState(() =>
     isValidFirebaseConfig(initialFirebaseConfig) ? initialFirebaseConfig.projectId : ''
   );
-  const [cloudErrorMsg, setCloudErrorMsg] = useState('');
+  const [cloudErrorMsg, setCloudErrorMsg] = useState(fbInitError);
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudConnected, setCloudConnected] = useState(false);
   const [showFirebaseSetupModal, setShowFirebaseSetupModal] = useState(false);
   const [firebaseConfigInput, setFirebaseConfigInput] = useState('');
   const [showResetModal, setShowResetModal] = useState(false);
@@ -1447,26 +1491,51 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
     };
   }, []);
 
-  // Firebase 익명 인증 (bms-check-list 직접 연결)
+ // Firebase 익명 인증 (실패해도 Firestore 규칙이 열려있으면 연결 진행)
   useEffect(() => {
-    if (syncPaused || !isFirebaseReal || !authRef.current) {
-      if (syncPaused) setUser(null);
+    if (syncPaused || !isFirebaseReal || !dbRef.current) {
+      if (syncPaused) {
+        setUser(null);
+        setCloudConnected(false);
+      }
+      setAuthReady(false);
       return;
     }
     const activeAuth = authRef.current;
-    signInAnonymously(activeAuth).catch((e) => {
-      setCloudErrorMsg(formatFirebaseError(e));
-    });
+    if (!activeAuth) {
+      setAuthReady(true);
+      return;
+    }
+    let mounted = true;
     const unsub = onAuthStateChanged(activeAuth, (u) => {
+      if (!mounted) return;
       setUser(u);
-      if (u) setCloudErrorMsg('');
+      if (u) {
+        setCloudErrorMsg('');
+        setAuthReady(true);
+      }
     });
-    return () => unsub();
+    signInAnonymously(activeAuth)
+      .then((cred) => {
+        if (!mounted) return;
+        if (cred?.user) setUser(cred.user);
+        setCloudErrorMsg('');
+        setAuthReady(true);
+      })
+      .catch((e) => {
+        if (!mounted) return;
+        setCloudErrorMsg(formatFirebaseError(e));
+        setAuthReady(true);
+      });
+    return () => {
+      mounted = false;
+      unsub();
+    };
   }, [fbRuntimeKey, isFirebaseReal, syncPaused]);
 
-// 야간보안 실시간 구독
+  // 야간보안 실시간 구독
   useEffect(() => {
-    if (syncPaused || !user || !isFirebaseReal || !dbRef.current) return;
+    if (syncPaused || !authReady || !isFirebaseReal || !dbRef.current) return;
     const nightColRef = collection(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'night_records');
     const unsub = onSnapshot(
       nightColRef,
@@ -1491,6 +1560,8 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
         if (deletedIds.length) {
           deletedNightIdsRef.current = Array.from(new Set([...deletedNightIdsRef.current, ...deletedIds]));
         }
+        setCloudConnected(true);
+        setCloudErrorMsg('');
         setNightCloudCount(activeItems.length);
         setNightRecords((prev) => {
           const merged = mergeNightRecords(prev, activeItems, deletedNightIdsRef.current);
@@ -1506,14 +1577,17 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
           showToast('🔔 다른 기기의 야간보안 점검 기록이 반영되었습니다!');
         }
         },
-      (err) => setCloudErrorMsg(formatFirebaseError(err))
+     (err) => {
+        setCloudConnected(false);
+        setCloudErrorMsg(formatFirebaseError(err));
+      }
     );
     return () => unsub();
-  }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
+  }, [authReady, fbRuntimeKey, isFirebaseReal, syncPaused]);
 
   // 공용 데이터 구독
   useEffect(() => {
-    if (syncPaused || !user || !isFirebaseReal || !dbRef.current) return;
+    if (syncPaused || !authReady || !isFirebaseReal || !dbRef.current) return; 
     const colRef = collection(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'bms_cloud_store');
     const unsub = onSnapshot(
       colRef,
@@ -1568,12 +1642,16 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
             idbSetItem('utility_data', items);
           }
         });
+        setCloudConnected(true);
         isCloudLoadedRef.current = true;
       },
-      (err) => setCloudErrorMsg(formatFirebaseError(err))
+      (err) => {
+        setCloudConnected(false);
+        setCloudErrorMsg(formatFirebaseError(err));
+      }
     );
     return () => unsub();
-  }, [user, fbRuntimeKey, isFirebaseReal, syncPaused]);
+  }, [authReady, fbRuntimeKey, isFirebaseReal, syncPaused]);
   // 미확인 건수(nightUnreadCount) 변경 시 홈 화면 앱 아이콘 우측 상단 숫자 배지 자동 반영
   useEffect(() => {
     const badgeNum = nightAlarmConfig.enabled ? nightUnreadCount : 0;
