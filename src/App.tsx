@@ -1413,9 +1413,9 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
           await idbSetItem('custom_firebase_config', null);
         } else if (mounted && !isValidFirebaseConfig(initialFirebaseConfig) && isValidFirebaseConfig(savedCfg)) {
           try {
-            const customApp = initializeApp(savedCfg, `bms_custom_${Date.now()}`);
-            authRef.current = getAuth(customApp);
-            dbRef.current = getFirestore(customApp);
+            const handles = createFirebaseHandles(savedCfg, `bms_custom_${Date.now()}`);
+            authRef.current = handles.auth;
+            dbRef.current = handles.db;
             setIsFirebaseReal(true);
             setActiveProjectId(savedCfg.projectId);
             setFbRuntimeKey((k) => k + 1);
@@ -2145,20 +2145,20 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
               <label className="block text-xs font-black text-slate-700 mb-1">담당자 성명</label>
               <input type="text" value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="성명을 입력하세요" className="w-full border-2 border-slate-300 rounded-2xl px-4 py-2.5 text-base font-black text-slate-900 bg-slate-50 focus:outline-none focus:border-blue-600" />
             </div>
-            <div className={`rounded-3xl p-3.5 border-2 ${syncPaused ? 'bg-slate-100 border-slate-400' : isFirebaseReal && user ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-300'}`}>
+            <div className={`rounded-3xl p-3.5 border-2 ${syncPaused ? 'bg-slate-100 border-slate-400' : isFirebaseReal && (user || cloudConnected) ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-300'}`}>
               <div className="flex items-center justify-between gap-2">
                 {/* 좌측 연결 상태 안내 */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 font-black text-xs text-emerald-900">
                     <Cloud className="w-4 h-4 shrink-0 text-emerald-700" />
                     <span className="truncate">
-                      {syncPaused ? '자동연동 정지(안전모드)' : isFirebaseReal && user ? 'Firebase: 실시간 연결됨' : '로컬모드 (기기저장)'}
+                      {syncPaused ? '자동연동 정지(안전모드)' : isFirebaseReal && (user || cloudConnected) ? 'Firebase: 실시간 연결됨' : '로컬모드 (기기저장)'}
                     </span>
                   </div>
                   <p className="text-[11px] font-bold mt-1 text-emerald-800/90 leading-snug">
                     {syncPaused
                       ? '백그라운드 통신이 정지된 안전 상태입니다.'
-                      : isFirebaseReal && user
+                      : isFirebaseReal && (user || cloudConnected)
                       ? '여러 기기의 시설점검과 알림이 실시간 공유됩니다.'
                       : '서버설정 연결 시 여러 기기에 실시간 공유됩니다.'}
                   </p>
