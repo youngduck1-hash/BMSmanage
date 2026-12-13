@@ -22,9 +22,9 @@
     "@types/react-dom": "18.2.15",
     "typescript": "4.4.4"
   },
-  "scripts": {
+"scripts": {
     "start": "react-scripts start",
-    "build": "react-scripts build",
+    "build": "node -e \"const fs=require('fs');const kst=new Date(Date.now()+9*3600000).toISOString().slice(5,16).replace('T','.').replace(/[-:]/g,'');const msg=process.env.VERCEL_GIT_COMMIT_MSG||'';fs.writeFileSync('.env.production.local','REACT_APP_BUILD_ID='+kst+'\\nREACT_APP_COMMIT_MSG='+JSON.stringify(msg)+'\\n');\" && react-scripts build",
     "test": "react-scripts test --env=jsdom",
     "eject": "react-scripts eject"
   },
