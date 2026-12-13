@@ -206,7 +206,7 @@ if (isValidFirebaseConfig(initialFirebaseConfig)) {
 }
 
 const APP_ID = rawEnvAppId;
-const CURRENT_BUILD_VERSION = 'v11.6.1';
+const CURRENT_BUILD_VERSION = 'v11.6.2';
 const CURRENT_BUILD_TITLE = '수광비 21~27P·엑셀 붙여넣기·야간보안 알람·코드잠금 반영';
 const WORKREQ_DIRECT_URL = 'https://bms-manage.vercel.app/?form=workreq#workreq';
 
@@ -1168,13 +1168,21 @@ export default function App() {
   const [restoreWithData, setRestoreWithData] = useState(true);
   const [deleteVerTarget, setDeleteVerTarget] = useState(null);
 
-  // 시설관리 앱 상태
+ // 시설관리 앱 상태
   const [page, setPage] = useState(getInitialPage);
+  const [showOpening, setShowOpening] = useState(() => getInitialPage() === 1);
   const [branchName, setBranchName] = useState('인천점');
   const [userName, setUserName] = useState('김영덕');
   const [selectedMenu, setSelectedMenu] = useState(1);
   const [syncPaused, setSyncPaused] = useState(false);
   const [showStepInspector, setShowStepInspector] = useState(false);
+
+  // 첫 페이지 오프닝 화면 2.2초 후 자동 전환
+  useEffect(() => {
+    if (!showOpening) return;
+    const timer = setTimeout(() => setShowOpening(false), 2200);
+    return () => clearTimeout(timer);
+  }, [showOpening]);
 
   const dbRef = useRef(fbDb);
   const authRef = useRef(fbAuth);
@@ -2126,15 +2134,52 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
   );
 
   // ============================================================================
-  // 8. 시설관리 앱 내부 페이지 렌더러 (1P ~ 21P 전 페이지 완성)
+  // 8. 시설관리 앱 내부 페이지 렌더러 (오프닝 + 1P ~ 28P)
   // ============================================================================
   const renderFacilitiesAppPage = () => {
+    // --- OPENING: 첫 페이지 오프닝 화면 ---
+    if (showOpening) {
+      const widthClass =
+        previewDevice === 'mobile' ? 'max-w-[390px]' : previewDevice === 'tablet' ? 'max-w-[660px]' : 'max-w-2xl';
+      return (
+        <div className="w-full flex items-start justify-center p-2 sm:p-4 pb-10 notranslate" translate="no">
+          <div
+            onClick={() => setShowOpening(false)}
+            className={`relative w-full ${widthClass} bg-[#0c192c] rounded-[34px] overflow-hidden shadow-2xl border-4 border-slate-200 min-h-[640px] flex flex-col items-center justify-center cursor-pointer select-none`}
+          >
+            <img
+              src="/오프닝.png"
+              alt="이랜드 시설관리 오프닝"
+              className="w-full h-full min-h-[640px] object-cover"
+            />
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowOpening(false);
+              }}
+              className="absolute bottom-4 right-4 bg-slate-900/75 hover:bg-slate-900 text-white/95 border border-white/25 text-[11px] font-black px-3 py-1.5 rounded-full backdrop-blur-sm"
+            >
+              바로 시작 →
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     // --- PAGE 1: 로그인 / 접속 화면 ---
     if (page === 1) {
       return (
         <PageShell deviceMode={previewDevice}>
-          <div className="bg-[#1f497d] text-white text-2xl font-black py-4 rounded-2xl text-center mb-4 shadow">
-            시설관리 시스템
+<div className="relative bg-[#1f497d] text-white text-2xl font-black py-4 rounded-2xl text-center mb-4 shadow">
+            <span>시설관리 시스템</span>
+            <button
+              type="button"
+              onClick={() => setShowOpening(true)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 bg-white/15 hover:bg-white/25 text-white text-[10px] font-black px-2 py-1 rounded-lg"
+            >
+              오프닝
+            </button>
           </div>
           <div className="space-y-3.5 mb-auto">
             <div>
