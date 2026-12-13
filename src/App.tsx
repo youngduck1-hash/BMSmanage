@@ -1725,7 +1725,7 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
   };
 
   // 저장 헬퍼
-  const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => {
+const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => {
     const nowMs = Date.now();
     try {
       if (docId === 'parking_registered_cars') {
@@ -1738,13 +1738,17 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
         if (toastSuccess) showToast('⏸️ 연동 정지 상태 — 로컬에 안전하게 저장되었습니다.');
         return false;
       }
-      const activeUser = user || authRef.current?.currentUser;
-      if (isFirebaseReal && activeUser && dbRef.current) {
+      if (isFirebaseReal && !user && authRef.current && !authRef.current.currentUser) {
+        await signInAnonymously(authRef.current).catch(() => null);
+      }
+      if (isFirebaseReal && dbRef.current) {
         await setDoc(doc(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'bms_cloud_store', docId), {
           payloadJson: JSON.stringify(payload),
           updatedAtMs: nowMs,
           explicitlyCleared: Array.isArray(payload) && payload.length === 0
         });
+        setCloudConnected(true);
+        setCloudErrorMsg('');
         if (toastSuccess) showToast(`✅ ${toastSuccess}`);
         return true;
       }
@@ -1778,13 +1782,13 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
     localRecentNightIdsRef.current.add(clean.id);
     setTimeout(() => localRecentNightIdsRef.current.delete(clean.id), 6000);
     try {
-      let activeUser = user || authRef.current?.currentUser;
-      if (isFirebaseReal && !activeUser && authRef.current) {
-        const cred = await signInAnonymously(authRef.current).catch(() => null);
-        activeUser = cred?.user || null;
+      if (isFirebaseReal && !user && authRef.current && !authRef.current.currentUser) {
+        await signInAnonymously(authRef.current).catch(() => null);
       }
-      if (!isFirebaseReal || !activeUser || !dbRef.current) return { ok: false, reason: 'no_cloud' };
+      if (!isFirebaseReal || !dbRef.current) return { ok: false, reason: 'Firebase 미초기화' };
       await setDoc(doc(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'night_records', clean.id), clean);
+      setCloudConnected(true);
+      setCloudErrorMsg('');
       return { ok: true };
     } catch (e) {
       const errMsg = formatFirebaseError(e);
@@ -1799,33 +1803,62 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
       return;
     }
     try {
-      const activeUser = user || authRef.current?.currentUser;
-      if (!isFirebaseReal || !activeUser || !dbRef.current) {
-        if (showFeedback) showToast('⚠️ 클라우드 미연결 상태입니다.');
+      if (isFirebaseReal && !user && authRef.current && !authRef.current.currentUser) {
+        await signInAnonymously(authRef.current).catch(() => null);
+      }
+      if (!isFirebaseReal || !dbRef.current) {
+        if (showFeedback) showToast(`⚠️ 클라우드 미연결: ${cloudErrorMsg || '서버설정을 확인해주세요.'}`);
         return;
       }
       const snap = await getDocs(collection(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'night_records'));
       const activeItems = [];
       const deletedIds = [];
+      const remoteAllIds = new Set();
       snap.forEach((docSnap) => {
         const d = docSnap.data();
         if (!d) return;
         const id = d.id || docSnap.id;
+        remoteAllIds.add(id);
         if (d.deleted) deletedIds.push(id);
         else activeItems.push({ ...d, id });
       });
-      if (deletedIds.length) deletedNightIdsRef.current = Array.from(new Set([...deletedNightIdsRef.current, ...deletedIds]));
+      if (deletedIds.length) {
+        deletedNightIdsRef.current = Array.from(new Set([...deletedNightIdsRef.current, ...deletedIds]));
+      }
+
+      // 이 기기에만 로컬 저장되어 미전송된 기록이 있으면 클라우드로 자동 업로드
+      const unsyncedLocals = nightRecords.filter(
+        (r) => r?.id && r.id !== DEFAULT_NIGHT_RECORD.id && !remoteAllIds.has(r.id) && !deletedNightIdsRef.current.includes(r.id)
+      );
+      let uploadedCnt = 0;
+      for (const localRec of unsyncedLocals) {
+        const up = await saveSingleNightToCloud(localRec);
+        if (up.ok) {
+          uploadedCnt++;
+          activeItems.push(localRec);
+        }
+      }
+
+      setCloudConnected(true);
+      setCloudErrorMsg('');
       setNightCloudCount(activeItems.length);
       setNightRecords((prev) => {
         const merged = mergeNightRecords(prev, activeItems, deletedNightIdsRef.current);
         idbSetItem('night_data', { items: merged, deletedIds: deletedNightIdsRef.current, updatedAtMs: Date.now() });
         return merged;
       });
-      if (showFeedback) showToast(`✅ 클라우드 점검기록 ${activeItems.length}건을 불러왔습니다!`);
+      if (showFeedback) {
+        showToast(
+          uploadedCnt > 0
+            ? `✅ 미전송 ${uploadedCnt}건 업로드 및 총 ${activeItems.length}건 동기화 완료!`
+            : `✅ 클라우드 점검기록 ${activeItems.length}건을 불러왔습니다!`
+        );
+      }
     } catch (e) {
       const errMsg = formatFirebaseError(e);
+      setCloudConnected(false);
       setCloudErrorMsg(errMsg);
-      if (showFeedback) showToast(`⚠️ 새로고침 오류: ${errMsg}`);
+      if (showFeedback) showToast(`⚠️ 클라우드 오류: ${errMsg}`);
     }
   };
 
@@ -1834,8 +1867,7 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
     if (!targets.length) return;
     deletedNightIdsRef.current = Array.from(new Set([...deletedNightIdsRef.current, ...targets]));
     if (syncPaused) return;
-    const activeUser = user || authRef.current?.currentUser;
-    if (!isFirebaseReal || !activeUser || !dbRef.current) return;
+    if (!isFirebaseReal || !dbRef.current) return;
     const nowMs = Date.now();
     await Promise.all(
       targets.map((id) =>
@@ -2509,7 +2541,11 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
         const res = await saveSingleNightToCloud(newRec);
         setNightForm({ brandName: '', issue: '미소등', resolution: '소등조치', beforePhoto: '', afterPhoto: '' });
         setIsSavingNight(false);
-        showToast(res.ok ? `✅ [${nightFloor}] 등록 및 실시간 공유 완료!` : `✅ [${nightFloor}] 점검 항목이 등록되었습니다!`);
+        showToast(
+          res.ok
+            ? `✅ [${nightFloor}] 등록 및 실시간 클라우드 공유 완료!`
+            : `⚠️ [${nightFloor}] 기기에만 저장됨 (${res.reason || '클라우드 미연결'})`
+        );
       };
 
       return (
@@ -4421,31 +4457,70 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
         </div>
       )}
 
-      {showFirebaseSetupModal && (
+{showFirebaseSetupModal && (
         <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl border-2 border-[#1f497d] space-y-3">
+          <div className="w-full max-w-sm bg-white text-slate-900 rounded-3xl p-5 shadow-2xl border-2 border-[#1f497d] space-y-3">
             <div className="bg-[#1f497d] text-white font-black text-sm py-2.5 px-4 rounded-xl text-center">☁️ 클라우드(Firebase) 연동 설정</div>
-            <textarea rows={4} value={firebaseConfigInput} onChange={(e) => setFirebaseConfigInput(e.target.value)} placeholder='{"apiKey":"...","projectId":"..."}' className="w-full border-2 border-slate-300 rounded-2xl p-2.5 text-xs font-mono bg-slate-50" />
+            {cloudErrorMsg && (
+              <div className="bg-red-50 border border-red-300 rounded-xl p-2.5 text-[11px] font-bold text-red-700 break-all">
+                현재 오류: {cloudErrorMsg}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await idbSetItem('custom_firebase_config', null);
+                  const handles = createFirebaseHandles(CUSTOM_FIREBASE_CONFIG, `bms_default_${Date.now()}`);
+                  authRef.current = handles.auth;
+                  dbRef.current = handles.db;
+                  setSyncPaused(false);
+                  setIsFirebaseReal(true);
+                  setActiveProjectId(CUSTOM_FIREBASE_CONFIG.projectId);
+                  setCloudErrorMsg('');
+                  setFbRuntimeKey((k) => k + 1);
+                  setShowFirebaseSetupModal(false);
+                  showToast(`✅ 기본 서버(${CUSTOM_FIREBASE_CONFIG.projectId}) 재연결 시도!`);
+                } catch (e) {
+                  const errMsg = formatFirebaseError(e);
+                  setCloudErrorMsg(errMsg);
+                  showToast(`⚠️ 재연결 실패: ${errMsg}`);
+                }
+              }}
+              className="w-full bg-emerald-600 text-white font-black py-2.5 rounded-xl text-xs shadow"
+            >
+              🔄 기본 서버(bms-check-list) 자동 재연결
+            </button>
+            <textarea
+              rows={4}
+              value={firebaseConfigInput}
+              onChange={(e) => setFirebaseConfigInput(e.target.value)}
+              placeholder='다른 프로젝트 연결 시에만 JSON 붙여넣기 ({"apiKey":"...","projectId":"..."})'
+              className="w-full border-2 border-slate-300 rounded-2xl p-2.5 text-xs font-mono bg-slate-50 text-slate-900"
+            />
             <div className="flex gap-2">
-              <button type="button" onClick={() => setShowFirebaseSetupModal(false)} className="flex-1 bg-slate-200 font-black py-2.5 rounded-xl text-xs">닫기</button>
+              <button type="button" onClick={() => setShowFirebaseSetupModal(false)} className="flex-1 bg-slate-200 text-slate-900 font-black py-2.5 rounded-xl text-xs">닫기</button>
               <button
                 type="button"
                 onClick={async () => {
-                  const parsed = safeParseJson(firebaseConfigInput.trim());
-                  if (!isValidFirebaseConfig(parsed)) return showToast('올바른 Firebase JSON을 입력해주세요.');
+                  const parsed = parseFirebaseConfigFlexible(firebaseConfigInput);
+                  if (!isValidFirebaseConfig(parsed)) return showToast('올바른 Firebase 설정(apiKey, projectId 포함)을 입력해주세요.');
                   try {
                     await idbSetItem('custom_firebase_config', parsed);
-                    const customApp = initializeApp(parsed, `bms_custom_${Date.now()}`);
-                    authRef.current = getAuth(customApp);
-                    dbRef.current = getFirestore(customApp);
+                    const handles = createFirebaseHandles(parsed, `bms_custom_${Date.now()}`);
+                    authRef.current = handles.auth;
+                    dbRef.current = handles.db;
                     setSyncPaused(false);
                     setIsFirebaseReal(true);
                     setActiveProjectId(parsed.projectId);
+                    setCloudErrorMsg('');
                     setFbRuntimeKey((k) => k + 1);
                     setShowFirebaseSetupModal(false);
                     showToast(`✅ Firebase(${parsed.projectId}) 연결 완료!`);
                   } catch (e) {
-                    showToast('Firebase 초기화 실패');
+                    const errMsg = formatFirebaseError(e);
+                    setCloudErrorMsg(errMsg);
+                    showToast(`⚠️ 초기화 실패: ${errMsg}`);
                   }
                 }}
                 className="flex-1 bg-[#2952ff] text-white font-black py-2.5 rounded-xl text-xs"
