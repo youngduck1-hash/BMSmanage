@@ -426,8 +426,14 @@ const loadHtml2PdfLib = () => {
   return html2PdfLoaderPromise;
 };
 
-// 긴 테이블을 A4 단위로 분할해 2페이지 이후에도 표 첫줄(thead)이 반복 출력되도록 변환
+// 긴 테이블을 A4 단위로 분할 + 모든 페이지에 첫줄 헤더·테두리·배경·사진 크기 인라인 고정
 const buildPaginatedReportHtml = (htmlBody) => {
+  const applyDefaultStyle = (el, styles) => {
+    Object.entries(styles).forEach(([k, v]) => {
+      if (!el.style[k]) el.style[k] = v;
+    });
+  };
+
   try {
     if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
       return `<div class="pdf-page-block">${htmlBody}</div>`;
@@ -437,25 +443,93 @@ const buildPaginatedReportHtml = (htmlBody) => {
     const root = parsedDoc.getElementById('bms-pdf-root');
     if (!root) return `<div class="pdf-page-block">${htmlBody}</div>`;
 
+    // 1) h2, table, th, td, img에 인라인 스타일 직접 적용 (html2pdf 복제 시 스타일 유실 원천 차단)
+    root.querySelectorAll('h2').forEach((el) => {
+      applyDefaultStyle(el, {
+        backgroundColor: '#1f497d',
+        color: '#ffffff',
+        padding: '10px 14px',
+        borderRadius: '10px',
+        textAlign: 'center',
+        margin: '0 0 10px 0',
+        fontSize: '17px',
+        fontWeight: '900',
+        lineHeight: '1.35'
+      });
+    });
+
+    root.querySelectorAll('table').forEach((el) => {
+      applyDefaultStyle(el, {
+        width: '100%',
+        borderCollapse: 'collapse',
+        tableLayout: 'fixed',
+        fontSize: '12px',
+        backgroundColor: '#ffffff',
+        color: '#111111'
+      });
+    });
+
+    root.querySelectorAll('th').forEach((el) => {
+      applyDefaultStyle(el, {
+        border: '1px solid #334155',
+        padding: '7px 4px',
+        textAlign: 'center',
+        verticalAlign: 'middle',
+        backgroundColor: '#e2e8f0',
+        color: '#0f172a',
+        fontWeight: '900',
+        fontSize: '12px'
+      });
+    });
+
+    root.querySelectorAll('td').forEach((el) => {
+      applyDefaultStyle(el, {
+        border: '1px solid #334155',
+        padding: '6px 4px',
+        textAlign: 'center',
+        verticalAlign: 'middle',
+        backgroundColor: '#ffffff',
+        color: '#111111',
+        wordBreak: 'keep-all',
+        overflowWrap: 'break-word'
+      });
+    });
+
+    // Tailwind의 img { height: auto } 덮어쓰기 방지: width/height 속성을 인라인 px로 고정
+    root.querySelectorAll('img').forEach((el) => {
+      const wAttr = el.getAttribute('width');
+      const hAttr = el.getAttribute('height');
+      if (wAttr && !el.style.width) el.style.width = `${wAttr}px`;
+      if (hAttr && !el.style.height) el.style.height = `${hAttr}px`;
+      el.style.objectFit = 'cover';
+      el.style.borderRadius = '6px';
+      el.style.display = 'block';
+      if (!el.style.margin) el.style.margin = '0 auto';
+    });
+
     const tables = root.querySelectorAll('table');
-    // 단일 표 보고서(보안점검/주차적발/작업목록/환경개선/수광비)만 자동 분할
-    if (tables.length !== 1) return `<div class="pdf-page-block">${htmlBody}</div>`;
+    if (tables.length !== 1) {
+      return `<div class="pdf-page-block" style="width:100%;background:#ffffff;">${root.innerHTML}</div>`;
+    }
 
     const table = tables[0];
     const thead = table.querySelector('thead');
     const tbody = table.querySelector('tbody');
-    if (!thead || !tbody) return `<div class="pdf-page-block">${htmlBody}</div>`;
+    if (!thead || !tbody) {
+      return `<div class="pdf-page-block" style="width:100%;background:#ffffff;">${root.innerHTML}</div>`;
+    }
 
     const allRows = Array.from(tbody.querySelectorAll('tr'));
     const hasImages = Boolean(tbody.querySelector('img'));
     const rowsPerPage = hasImages ? 7 : 22;
 
     if (allRows.length <= rowsPerPage) {
-      return `<div class="pdf-page-block">${htmlBody}</div>`;
+      return `<div class="pdf-page-block" style="width:100%;background:#ffffff;">${root.innerHTML}</div>`;
     }
 
     const headingEl = root.querySelector('h2');
     const headingHtml = headingEl ? headingEl.outerHTML : '';
+    const tableStyle = table.getAttribute('style') || 'width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;';
     const theadHtml = thead.outerHTML;
     const totalPages = Math.ceil(allRows.length / rowsPerPage);
 
@@ -465,16 +539,16 @@ const buildPaginatedReportHtml = (htmlBody) => {
       const rowsHtml = chunk.map((tr) => tr.outerHTML).join('');
       const isLast = p === totalPages - 1;
       pagesHtml.push(
-        `<div class="pdf-page-block" style="${isLast ? '' : 'page-break-after:always;break-after:page;margin-bottom:18px;'}">
+        `<div class="pdf-page-block" style="width:100%;background:#ffffff;${isLast ? '' : 'page-break-after:always;break-after:page;margin-bottom:18px;'}">
           ${p === 0 ? headingHtml : ''}
-          <div style="text-align:right;font-size:10px;font-weight:900;color:#475569;margin-bottom:4px;">(${p + 1} / ${totalPages} 페이지)</div>
-          <table>${theadHtml}<tbody>${rowsHtml}</tbody></table>
+          <div style="text-align:right;font-size:10.5px;font-weight:900;color:#475569;margin-bottom:4px;">(${p + 1} / ${totalPages} 페이지)</div>
+          <table style="${tableStyle}">${theadHtml}<tbody>${rowsHtml}</tbody></table>
         </div>`
       );
     }
     return pagesHtml.join('');
   } catch (e) {
-    return `<div class="pdf-page-block">${htmlBody}</div>`;
+    return `<div class="pdf-page-block" style="width:100%;background:#ffffff;">${htmlBody}</div>`;
   }
 };
 
@@ -1314,41 +1388,60 @@ export default function App() {
     };
   }, []);
 
-  // A4 고정폭(740px)으로 페이지별 캔버스 생성 (모바일 1페이지 깨짐 방지 + 첫줄 헤더 반복)
+// PC·모바일 동일 A4 폭(760px)으로 페이지별 캡처 (좌표 어긋남·잘림·스타일 유실 방지)
   const buildReportExportFiles = async (htmlBody, targetFilename) => {
     const html2pdf = await loadHtml2PdfLib();
     const rawName = String(targetFilename || `보고서_${getTodayIso()}.pdf`);
     const baseName = rawName.replace(/\.(pdf|html|png)$/i, '');
     const pdfName = `${baseName}.pdf`;
 
-    const wrapper = document.createElement('div');
-    wrapper.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;z-index:-1;';
-    const host = document.createElement('div');
-    host.className = 'bms-report-sheet';
-    host.style.cssText = 'width:740px;background:#ffffff;padding:10px;box-sizing:border-box;font-family:"Malgun Gothic",sans-serif;color:#111;';
-    host.innerHTML = `<style>
-      .bms-report-sheet h2{background:#1f497d;color:#fff;padding:10px 14px;border-radius:10px;text-align:center;margin:0 0 10px;font-size:17px;font-weight:900}
-      .bms-report-sheet table{width:100%;border-collapse:collapse;font-size:12px}
-      .bms-report-sheet th,.bms-report-sheet td{border:1px solid #333;padding:6px 5px;text-align:center;vertical-align:middle}
-      .bms-report-sheet th{background:#e2e8f0;font-weight:900}
-      .bms-report-sheet img{border-radius:6px;object-fit:cover;display:inline-block}
-    </style>${htmlBody}`;
-    wrapper.appendChild(host);
-    document.body.appendChild(wrapper);
+    const parser = new DOMParser();
+    const parsed = parser.parseFromString(`<div>${htmlBody}</div>`, 'text/html');
+    const blocks = Array.from(parsed.querySelectorAll('.pdf-page-block'));
+    const pageHtmlList = blocks.length ? blocks.map((b) => b.outerHTML) : [htmlBody];
+
+    const prevScrollX = typeof window !== 'undefined' ? window.scrollX || 0 : 0;
+    const prevScrollY = typeof window !== 'undefined' ? window.scrollY || 0 : 0;
+    const realWinW = typeof window !== 'undefined' ? window.innerWidth || 820 : 820;
+    const isNarrowMobile = realWinW < 820;
+    const captureWinW = Math.max(realWinW, 820);
+
+    if (typeof window !== 'undefined') window.scrollTo(0, 0);
 
     try {
-      await new Promise((r) => setTimeout(r, 180));
-      const blocks = Array.from(host.querySelectorAll('.pdf-page-block'));
-      const targets = blocks.length ? blocks : [host];
       const canvases = [];
-
-      for (const blk of targets) {
+      for (const pageHtml of pageHtmlList) {
+        const singlePageMarkup = `
+          <div style="width:760px;margin:0 auto;padding:12px 14px;box-sizing:border-box;background:#ffffff;font-family:'Malgun Gothic',-apple-system,BlinkMacSystemFont,sans-serif;color:#111111;">
+            ${pageHtml}
+          </div>`;
         const canvas = await html2pdf()
           .set({
             margin: 0,
-            html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: 800 }
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            html2canvas: {
+              scale: 2,
+              useCORS: true,
+              logging: false,
+              backgroundColor: '#ffffff',
+              scrollX: 0,
+              scrollY: 0,
+              windowWidth: captureWinW,
+              onclone: (clonedDoc) => {
+                if (isNarrowMobile) {
+                  const overlay = clonedDoc.querySelector('.html2pdf__overlay');
+                  const container = clonedDoc.querySelector('.html2pdf__container');
+                  if (overlay) overlay.style.width = `${captureWinW}px`;
+                  if (container) {
+                    container.style.margin = '0';
+                    container.style.left = '0';
+                    container.style.right = 'auto';
+                  }
+                }
+              }
+            }
           })
-          .from(blk)
+          .from(singlePageMarkup, 'string')
           .toCanvas()
           .get('canvas');
         canvases.push(canvas);
@@ -1364,13 +1457,10 @@ export default function App() {
         }
       }
 
-      // 2) 페이지별 캔버스를 A4 비율로 PDF에 삽입 (1페이지 빈화면/행 잘림 원천 차단)
-      const tiny = document.createElement('div');
-      tiny.style.cssText = 'width:8px;height:8px;background:#fff;';
-      host.appendChild(tiny);
+      // 2) 페이지별 캔버스를 동일한 가로 비율로 A4 PDF에 삽입
       const pdf = await html2pdf()
         .set({ margin: 0, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } })
-        .from(tiny)
+        .from('<div style="width:10px;height:10px;background:#ffffff;"></div>', 'string')
         .toPdf()
         .get('pdf');
 
@@ -1387,7 +1477,7 @@ export default function App() {
         const drawW = canvas.width * ratio;
         const drawH = canvas.height * ratio;
         const offsetX = marginX + (maxW - drawW) / 2;
-        pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', offsetX, marginY, drawW, drawH);
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', offsetX, marginY, drawW, drawH);
       });
       pdf.deletePage(1);
 
@@ -1395,7 +1485,7 @@ export default function App() {
       const pdfFile = new File([pdfBlob], pdfName, { type: 'application/pdf' });
       return { pdfFile, pngFiles };
     } finally {
-      if (wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
+      if (typeof window !== 'undefined') window.scrollTo(prevScrollX, prevScrollY);
     }
   };
 
@@ -2966,17 +3056,34 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
      const exportNight = (mode) => {
         const rows = (filteredNight.length ? filteredNight : nightRecords)
           .map(
-            (r, idx) => `<tr><td style="width:28px;">${idx + 1}</td><td style="width:34px;"><b>${r.floor}</b></td><td style="min-width:74px;white-space:pre-line;word-break:keep-all;"><b>${r.brandName}</b></td><td><div style="display:flex;align-items:center;justify-content:center;gap:6px;"><div>${r.beforePhoto ? `<img src="${r.beforePhoto}" width="92" height="72"/>` : '-'}<div style="color:#dc2626;font-weight:900;font-size:11px;">${r.issue}</div></div><div>▶</div><div>${r.afterPhoto ? `<img src="${r.afterPhoto}" width="92" height="72"/>` : '-'}<div style="color:#2563eb;font-weight:900;font-size:11px;">${r.resolution}</div></div></div></td><td style="min-width:60px;white-space:nowrap;">${formatShortDate(r.date)}<br/>${r.time}</td></tr>`
+            (r, idx) => `<tr>
+              <td style="width:6%;">${idx + 1}</td>
+              <td style="width:7%;"><b>${r.floor}</b></td>
+              <td style="width:22%;white-space:pre-line;word-break:keep-all;"><b>${r.brandName}</b></td>
+              <td style="width:49%;">
+                <div style="display:flex;align-items:center;justify-content:center;gap:8px;">
+                  <div style="width:112px;text-align:center;">
+                    ${r.beforePhoto ? `<img src="${r.beforePhoto}" width="108" height="78" style="width:108px;height:78px;object-fit:cover;border-radius:6px;display:block;margin:0 auto;"/>` : '<div style="height:78px;line-height:78px;color:#94a3b8;">-</div>'}
+                    <div style="color:#dc2626;font-weight:900;font-size:11px;margin-top:3px;">${r.issue}</div>
+                  </div>
+                  <div style="font-size:11px;font-weight:900;color:#334155;">▶</div>
+                  <div style="width:112px;text-align:center;">
+                    ${r.afterPhoto ? `<img src="${r.afterPhoto}" width="108" height="78" style="width:108px;height:78px;object-fit:cover;border-radius:6px;display:block;margin:0 auto;"/>` : '<div style="height:78px;line-height:78px;color:#94a3b8;">-</div>'}
+                    <div style="color:#2563eb;font-weight:900;font-size:11px;margin-top:3px;">${r.resolution}</div>
+                  </div>
+                </div>
+              </td>
+              <td style="width:16%;white-space:nowrap;font-weight:700;">${formatShortDate(r.date)}<br/>${r.time}</td>
+            </tr>`
           )
           .join('');
         exportHtmlReport(
           mode,
           `야간보안점검_결과표_${getTodayIso()}.html`,
           `(${branchName}) 야간 보안점검 결과표`,
-          `<h2>(${branchName}) 야간 보안점검 결과표</h2><table><thead><tr><th>NO</th><th>층</th><th>브랜드명</th><th>사진 (발견/해결)</th><th>완료시간</th></tr></thead><tbody>${rows}</tbody></table>`
+          `<h2>(${branchName}) 야간 보안점검 결과표</h2><table><thead><tr><th style="width:6%;">NO</th><th style="width:7%;">층</th><th style="width:22%;">브랜드명</th><th style="width:49%;">사진 (발견/해결)</th><th style="width:16%;">완료시간</th></tr></thead><tbody>${rows}</tbody></table>`
         );
       };
-
       return (
         <PageShell deviceMode={previewDevice}>
          <div className="bg-[#1f497d] text-white px-3 py-3 rounded-2xl flex items-center justify-between mb-2 shadow">
