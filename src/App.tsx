@@ -5129,7 +5129,6 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
   }
 
   if (fullscreenApp) {  
-        if (fullscreenApp) {
     return (
       <div className="min-h-screen bg-slate-900 relative flex flex-col items-center justify-center">
         {studioOverlays}
