@@ -4,7 +4,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
-import { getFirestore, initializeFirestore, doc, setDoc, getDocs, onSnapshot, collection } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, doc, setDoc, getDoc, getDocs, onSnapshot, collection } from 'firebase/firestore';
 import {
   Save,
   CheckCircle,
@@ -836,8 +836,30 @@ const DEFAULT_UTILITY_BOOK = {
       '2025': [4878, 4904, 4346, 4967, 4158, 4282, 4181, 4142, 4224, 4584, 4982, 4247],
       '2026': [4817, 4950, 4212, 4325, null, null, null, null, null, null, null, null]
     },
-    cost: { '2024': empty12(), '2025': empty12(), '2026': empty12() }
+cost: { '2024': empty12(), '2025': empty12(), '2026': empty12() }
   }
+};
+
+// 수광비 4종 × 3년 × 12개월 구조 안전 정규화
+const normalizeUtilityBook = (raw) => {
+  const base = JSON.parse(JSON.stringify(DEFAULT_UTILITY_BOOK));
+  if (!raw || typeof raw !== 'object') return base;
+  UTILITY_CATEGORIES.forEach(({ key }) => {
+    ['usage', 'cost'].forEach((metric) => {
+      UTILITY_YEARS.forEach((y) => {
+        const arr = raw?.[key]?.[metric]?.[y];
+        if (Array.isArray(arr)) {
+          base[key][metric][y] = UTILITY_MONTHS.map((_, idx) => {
+            const v = arr[idx];
+            if (v === null || v === undefined || v === '') return null;
+            const n = Number(v);
+            return Number.isFinite(n) ? n : null;
+          });
+        }
+      });
+    });
+  });
+  return base;
 };
 
 // 합계·평균 자동계산 (#DIV/0! 방지)
@@ -1655,6 +1677,10 @@ export default function App() {
   // 수광비 4종 × 2024~2026년 데이터 및 분석/엑셀 붙여넣기 상태
   const [utilityRows, setUtilityRows] = useState(DEFAULT_UTILITY_DATA);
   const [utilityBook, setUtilityBook] = useState(DEFAULT_UTILITY_BOOK);
+  const lastUtilityTsRef = useRef(0);
+  const utilityCloudLoadedRef = useRef(false);
+  const utilityAutoSaveTimerRef = useRef(null);
+  const [utilitySyncState, setUtilitySyncState] = useState(''); // '' | 'saving' | 'synced' | 'error'
   const [selectedUtilCat, setSelectedUtilCat] = useState('elec');
   const [excelPasteModal, setExcelPasteModal] = useState({
     open: false, catKey: 'elec', metric: 'usage', startYearIdx: 0, startMonthIdx: 0, text: ''
@@ -1846,7 +1872,12 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
           idbGetItem('code_lock_pw')
         ]);
       // ...기존 복원 코드 바로 아래에 추가:
-      if (savedUtilBook && savedUtilBook.elec) setUtilityBook(savedUtilBook);
+      const rawSavedUtil = savedUtilBook?.data?.elec ? savedUtilBook.data : savedUtilBook?.elec ? savedUtilBook : null;
+      const savedUtilTs = Number(savedUtilBook?.updatedAtMs) || 0;
+      if (mounted && rawSavedUtil && (lastUtilityTsRef.current === 0 || savedUtilTs > lastUtilityTsRef.current)) {
+        lastUtilityTsRef.current = savedUtilTs;
+        setUtilityBook(normalizeUtilityBook(rawSavedUtil));
+      }
       if (savedAlarm && typeof savedAlarm === 'object') setNightAlarmConfig(savedAlarm);
       if (typeof savedCodePw === 'string' && savedCodePw.trim()) setCodePassword(savedCodePw);
 
@@ -2007,13 +2038,7 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
           const data = ch.doc.data() || {};
           const items = safeParseJson(data.payloadJson);
 
-          if (id === 'utility_book_v2') {
-            if (items && items.elec) {
-              setUtilityBook(items);
-              idbSetItem('utility_book_v2', items);
-            }
-            return;
-          }
+          if (id === 'utility_book_v2') return; // 아래 수광비 전용 실시간 구독에서 처리
 
           if (id === 'code_lock_pw') {
             const pwVal = typeof items === 'string' ? items : items?.pw;
@@ -2056,6 +2081,41 @@ const [newAlarmTime, setNewAlarmTime] = useState('23:00');
       },
       (err) => {
         setCloudConnected(false);
+        setCloudErrorMsg(formatFirebaseError(err));
+      }
+    );
+    return () => unsub();
+  }, [authReady, fbRuntimeKey, isFirebaseReal, syncPaused]);
+  // 수광비(utility_book_v2) 전용 실시간 양방향 구독
+  useEffect(() => {
+    if (syncPaused || !authReady || !isFirebaseReal || !dbRef.current) return;
+    const utilDocRef = doc(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'bms_cloud_store', 'utility_book_v2');
+    const unsub = onSnapshot(
+      utilDocRef,
+      (docSnap) => {
+        setCloudConnected(true);
+        if (!docSnap.exists()) {
+          utilityCloudLoadedRef.current = true;
+          return;
+        }
+        if (docSnap.metadata?.hasPendingWrites) return;
+        const data = docSnap.data() || {};
+        const parsed = safeParseJson(data.payloadJson);
+        const ts = Number(data.updatedAtMs) || 0;
+        if (parsed && parsed.elec && ts > lastUtilityTsRef.current) {
+          lastUtilityTsRef.current = ts;
+          const normalized = normalizeUtilityBook(parsed);
+          setUtilityBook(normalized);
+          idbSetItem('utility_book_v2', { data: normalized, updatedAtMs: ts });
+          setUtilitySyncState('synced');
+          if (utilityCloudLoadedRef.current) {
+            showToast('🔄 다른 기기의 수광비 자료가 실시간 반영되었습니다!');
+          }
+        }
+        utilityCloudLoadedRef.current = true;
+      },
+      (err) => {
+        setUtilitySyncState('error');
         setCloudErrorMsg(formatFirebaseError(err));
       }
     );
@@ -2140,6 +2200,9 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
       if (docId === 'parking_registered_cars') {
         lastParkingTsRef.current = nowMs;
         await idbSetItem('parking_registered_cars', { items: payload, updatedAtMs: nowMs });
+      } else if (docId === 'utility_book_v2') {
+        lastUtilityTsRef.current = nowMs;
+        await idbSetItem('utility_book_v2', { data: payload, updatedAtMs: nowMs });
       } else {
         await idbSetItem(docId, payload);
       }
@@ -4245,11 +4308,9 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
         const cleaned = String(val).replace(/,/g, '').trim();
         const num = cleaned === '' ? null : Number(cleaned);
         if (cleaned !== '' && !Number.isFinite(num)) return;
-        setUtilityBook((prev) => {
-          const next = JSON.parse(JSON.stringify(prev));
-          next[cat.key][metric][year][mIdx] = num;
-          return next;
-        });
+        const next = JSON.parse(JSON.stringify(utilityBook));
+        next[cat.key][metric][year][mIdx] = num;
+        commitUtilityBook(next, { immediate: false });
       };
 
       const handleDirectCellPaste = (e, metric, yIdx, mIdx) => {
@@ -4257,8 +4318,10 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
         if (!text.includes('\t') && !text.includes('\n')) return; // 단일 숫자는 일반 붙여넣기
         e.preventDefault();
         const { nextBook, updatedCount } = applyExcelPasteToUtility(utilityBook, cat.key, metric, text, yIdx, mIdx);
-        setUtilityBook(nextBook);
-        showToast(`📋 엑셀 ${updatedCount}개 셀이 자동 입력되었습니다! [클라우드저장]을 눌러 보관하세요.`);
+        commitUtilityBook(nextBook, {
+          immediate: true,
+          toastMsg: `엑셀 ${updatedCount}개 셀 입력 및 PC·모바일 실시간 저장 완료!`
+        });
       };
 
       const renderUtilityTable = (metric, title) => (
@@ -4384,15 +4447,32 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
               </button>
             ))}
           </div>
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-[10px] font-bold text-slate-500">※ 엑셀 복사 후 셀에 Ctrl+V 바로 붙여넣기 가능</span>
-            <button
-              type="button"
-              onClick={() => saveStoreDoc('utility_book_v2', utilityBook, `수광비(${cat.label}) 클라우드 저장 완료!`)}
-              className="bg-purple-700 text-white text-[11px] font-black px-3 py-1.5 rounded-xl shadow shrink-0"
-            >
-              클라우드저장
-            </button>
+          <div className="flex items-center justify-between gap-1.5 mb-2">
+            <span className="text-[10px] font-bold text-slate-600 truncate">
+              {utilitySyncState === 'saving'
+                ? '☁️ 실시간 저장 중...'
+                : utilitySyncState === 'synced'
+                ? '✅ PC·모바일 실시간 연동됨'
+                : utilitySyncState === 'error'
+                ? '⚠️ 연동 오류 (새로고침 확인)'
+                : '※ 입력·붙여넣기 시 자동 실시간 저장'}
+            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => syncUtilityFromCloud(true)}
+                className="bg-indigo-600 text-white text-[11px] font-black px-2.5 py-1.5 rounded-xl shadow"
+              >
+                새로고침
+              </button>
+              <button
+                type="button"
+                onClick={() => commitUtilityBook(utilityBook, { immediate: true, toastMsg: `수광비(${cat.label}) 클라우드 저장 완료!` })}
+                className="bg-purple-700 text-white text-[11px] font-black px-2.5 py-1.5 rounded-xl shadow"
+              >
+                클라우드저장
+              </button>
+            </div>
           </div>
           <div className="flex-1 overflow-y-auto space-y-3 max-h-[430px] pr-0.5 mb-2.5">
             {renderUtilityTable('usage', cat.usageTitle)}
@@ -4406,6 +4486,86 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
           {renderFooterBar()}
         </PageShell>
       );
+    // 수광비 클라우드 수동/자동 불러오기
+  const syncUtilityFromCloud = async (showFeedback = false) => {
+    if (syncPaused) {
+      if (showFeedback) showToast('⏸️ 현재 자동연동 정지 상태입니다.');
+      return;
+    }
+    try {
+      if (isFirebaseReal && !user && authRef.current && !authRef.current.currentUser) {
+        await signInAnonymously(authRef.current).catch(() => null);
+      }
+      if (!isFirebaseReal || !dbRef.current) {
+        if (showFeedback) showToast(`⚠️ 클라우드 미연결: ${cloudErrorMsg || '서버설정을 확인해주세요.'}`);
+        return;
+      }
+      const snap = await getDoc(doc(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'bms_cloud_store', 'utility_book_v2'));
+      setCloudConnected(true);
+      if (!snap.exists()) {
+        if (showFeedback) showToast('ℹ️ 클라우드에 저장된 수광비 자료가 아직 없습니다. [클라우드저장]을 먼저 눌러주세요.');
+        return;
+      }
+      const data = snap.data() || {};
+      const parsed = safeParseJson(data.payloadJson);
+      const ts = Number(data.updatedAtMs) || Date.now();
+      if (parsed && parsed.elec && (showFeedback || ts > lastUtilityTsRef.current)) {
+        lastUtilityTsRef.current = ts;
+        const normalized = normalizeUtilityBook(parsed);
+        setUtilityBook(normalized);
+        await idbSetItem('utility_book_v2', { data: normalized, updatedAtMs: ts });
+        setUtilitySyncState('synced');
+        if (showFeedback) showToast('✅ 최신 수광비 자료를 클라우드에서 불러왔습니다!');
+      } else if (showFeedback) {
+        showToast('✅ 이미 최신 수광비 자료입니다.');
+      }
+    } catch (e) {
+      const errMsg = formatFirebaseError(e);
+      setUtilitySyncState('error');
+      setCloudErrorMsg(errMsg);
+      if (showFeedback) showToast(`⚠️ 수광비 동기화 오류: ${errMsg}`);
+    }
+  };
+
+  // 수광비 수정 즉시 로컬 저장 + 자동 클라우드 업로드 (입력 0.7초 디바운스 / 붙여넣기 즉시)
+  const commitUtilityBook = (nextBook, { immediate = false, toastMsg = '' } = {}) => {
+    const normalized = normalizeUtilityBook(nextBook);
+    const nowMs = Date.now();
+    lastUtilityTsRef.current = nowMs;
+    setUtilityBook(normalized);
+    idbSetItem('utility_book_v2', { data: normalized, updatedAtMs: nowMs });
+
+    if (utilityAutoSaveTimerRef.current) {
+      clearTimeout(utilityAutoSaveTimerRef.current);
+      utilityAutoSaveTimerRef.current = null;
+    }
+
+    const pushToCloud = async () => {
+      setUtilitySyncState('saving');
+      const ok = await saveStoreDoc('utility_book_v2', normalized, toastMsg);
+      setUtilitySyncState(ok ? 'synced' : syncPaused ? '' : 'error');
+    };
+
+    if (immediate) {
+      pushToCloud();
+    } else {
+      setUtilitySyncState('saving');
+      utilityAutoSaveTimerRef.current = setTimeout(() => {
+        pushToCloud();
+      }, 700);
+    }
+  };
+
+  // 수광비 화면(21P~28P) 진입 및 모바일 앱 복귀 시 최신 자료 자동 동기화
+  useEffect(() => {
+    if (syncPaused || !authReady || !isFirebaseReal || page < 21 || page > 28) return;
+    syncUtilityFromCloud(false);
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') syncUtilityFromCloud(false);
+    };
+    document.addEventListener('visibilitychange', handleVisible);
+    return () => document.removeEventListener('visibilitychange', handleVisible);
+  }, [page, authReady, isFirebaseReal, syncPaused]);  
     }
 
     // --- PAGE 26: 수광비 분석(1) (4종 기간·년도 비교) ---
@@ -5179,9 +5339,11 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
                     utilityBook, excelPasteModal.catKey, excelPasteModal.metric,
                     excelPasteModal.text, excelPasteModal.startYearIdx, excelPasteModal.startMonthIdx
                   );
-                  setUtilityBook(nextBook);
                   setExcelPasteModal((p) => ({ ...p, open: false, text: '' }));
-                  showToast(`✅ 엑셀 데이터 ${updatedCount}개 셀 반영 완료!`);
+                  commitUtilityBook(nextBook, {
+                    immediate: true,
+                    toastMsg: `엑셀 데이터 ${updatedCount}개 셀 반영 및 실시간 동기화 완료!`
+                  });
                 }}
                 className="flex-[1.5] bg-emerald-600 text-white font-black py-2.5 rounded-xl text-xs"
               >
