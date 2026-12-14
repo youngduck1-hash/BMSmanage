@@ -3041,7 +3041,7 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
           <div className="flex-1 overflow-auto border-2 border-slate-200 rounded-2xl mb-2.5 max-h-72">
             <table className="w-full text-[11px]">
               <thead className="bg-slate-100 sticky top-0 border-b">
-                <tr><th className="py-2 w-6">✓</th><th className="py-2 w-9">층</th><th className="py-2 w-20">브랜드명</th><th className="py-2">사진(발견/해결)</th><th className="py-2 w-14">시간</th></tr>
+                <tr><th className="py-2 w-6">✓</th><th className="py-2 w-9">층</th><th className="py-2 w-20">브랜드명</th><th className="py-2">사진(발견/해결)</th><th className="py-2 w-[68px]">시간</th></tr>
               </thead>
               <tbody>
                 {filteredNight.map((r) => (
@@ -3068,7 +3068,40 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
                         </div>
                       </div>
                     </td>
-                    <td className="text-center text-[10px] font-black">{formatShortDate(r.date)}<br />{r.time}</td>
+                    <td className="text-center align-middle px-0.5 py-1">
+                      <div className="flex flex-col items-center gap-0.5">
+                        <div className="relative w-[62px]">
+                          <div className="px-1 py-0.5 rounded bg-amber-50 border border-amber-300 text-[9.5px] font-black text-slate-900 leading-tight">
+                            {formatShortDate(r.date) || '일자선택'}
+                          </div>
+                          <input
+                            type="date"
+                            value={r.date || ''}
+                            onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch (err) {} }}
+                            onChange={(e) => {
+                              if (e.target.value) updateNightInline(r.id, { date: e.target.value }, true);
+                            }}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                            title="일자 변경"
+                          />
+                        </div>
+                        <div className="relative w-[62px]">
+                          <div className="px-1 py-0.5 rounded bg-sky-50 border border-sky-300 text-[9.5px] font-black text-blue-800 leading-tight">
+                            {r.time || '시간선택'}
+                          </div>
+                          <input
+                            type="time"
+                            value={r.time || ''}
+                            onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch (err) {} }}
+                            onChange={(e) => {
+                              if (e.target.value) updateNightInline(r.id, { time: e.target.value }, true);
+                            }}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                            title="시간 변경"
+                          />
+                        </div>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -5302,12 +5335,22 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
             <div className="text-[10px] text-slate-300 truncate">좌측 상단 [X]를 누르면 이전 화면으로 돌아갑니다</div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={isImageSaving || isPdfDownloading}
+              onClick={runImageSave}
+              className="px-2 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-[11px] flex items-center gap-1 shadow"
+              title="사진첩(갤러리)에 이미지로 저장"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{isImageSaving ? '생성중' : '사진저장'}</span>
+            </button>
             <button
               type="button"
               disabled={isPdfDownloading}
-              onClick={() => runPdfDownload(reportPreview.filename)}
-              className="px-2.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-black text-[11px] flex items-center gap-1 shadow"
+              onClick={() => runPdfDownload(reportPreview.filename, true)}
+              className="px-2 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-black text-[11px] flex items-center gap-1 shadow"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{isPdfDownloading ? '생성중' : 'PDF다운'}</span>
@@ -5315,7 +5358,7 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
             <button
               type="button"
               onClick={runReportPrint}
-              className="px-2.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-black text-[11px] flex items-center gap-1 shadow"
+              className="px-2 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-black text-[11px] flex items-center gap-1 shadow"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>인쇄</span>
