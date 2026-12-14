@@ -407,21 +407,43 @@ const renderAdjustedPlateImage = (srcDataUrl, zoom = 1, offsetX = 0, offsetY = 0
     img.src = srcDataUrl;
   });
 
+// PDF 변환 라이브러리(html2pdf.js) 필요 시 1회 동적 로드
+let html2PdfLoaderPromise = null;
+const loadHtml2PdfLib = () => {
+  if (typeof window !== 'undefined' && window.html2pdf) {
+    return Promise.resolve(window.html2pdf);
+  }
+  if (!html2PdfLoaderPromise) {
+    html2PdfLoaderPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+      script.async = true;
+      script.onload = () => (window.html2pdf ? resolve(window.html2pdf) : reject(new Error('html2pdf load failed')));
+      script.onerror = () => reject(new Error('html2pdf network error'));
+      document.head.appendChild(script);
+    });
+  }
+  return html2PdfLoaderPromise;
+};
+
+// 앱 내부 결과표 미리보기(좌측상단 X 닫기 포함) 연결 핸들러
+let openReportPreviewHandler = null;
+
 const exportHtmlReport = async (mode, filename, title, htmlBody) => {
   const fullHtml = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>${title}</title><style>body{font-family:'Malgun Gothic',sans-serif;margin:16px;color:#111;background:#fff}h2{background:#1f497d;color:#fff;padding:10px 14px;border-radius:10px;text-align:center;margin:0 0 12px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #333;padding:6px;text-align:center;vertical-align:middle}th{background:#e2e8f0;font-weight:900}img{border-radius:6px;object-fit:cover}@media print{.no-print{display:none!important}body{margin:6mm}}</style></head><body>${htmlBody}</body></html>`;
 
   if (mode === 'print' || mode === 'pdf') {
-    const win = window.open('', '_blank');
-    if (win) {
-      win.document.open();
-      win.document.write(fullHtml);
-      win.document.close();
-      setTimeout(() => {
-        try {
-          win.focus();
-          win.print();
-        } catch (e) {}
-      }, 300);
+    const baseName = String(filename || title || '보고서').replace(/\.(html|pdf)$/i, '');
+    const pdfFilename = `${baseName}.pdf`;
+    if (typeof openReportPreviewHandler === 'function') {
+      openReportPreviewHandler({
+        open: true,
+        mode,
+        title,
+        filename: pdfFilename,
+        htmlBody,
+        openedAt: Date.now()
+      });
       return true;
     }
     return false;
@@ -1215,7 +1237,82 @@ export default function App() {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMsg(''), 3200);
   };
+// 결과표 미리보기(좌측상단 X 닫기) 및 PDF 다운로드 상태
+  const [reportPreview, setReportPreview] = useState({
+    open: false,
+    mode: 'print',
+    title: '',
+    filename: '',
+    htmlBody: '',
+    openedAt: 0
+  });
+  const [isPdfDownloading, setIsPdfDownloading] = useState(false);
+  const reportSheetRef = useRef(null);
 
+  useEffect(() => {
+    openReportPreviewHandler = (payload) => setReportPreview(payload);
+    return () => {
+      openReportPreviewHandler = null;
+    };
+  }, []);
+
+  const runPdfDownload = async (targetFilename) => {
+    if (!reportSheetRef.current || isPdfDownloading) return;
+    setIsPdfDownloading(true);
+    showToast('📄 PDF 파일을 생성하고 있습니다...');
+    try {
+      const html2pdf = await loadHtml2PdfLib();
+      const rawName = String(targetFilename || `보고서_${getTodayIso()}.pdf`);
+      const pdfName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
+      const opt = {
+        margin: [8, 6, 8, 6],
+        filename: pdfName,
+        image: { type: 'jpeg', quality: 0.92 },
+        html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff' },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+      };
+      const blob = await html2pdf().set(opt).from(reportSheetRef.current).outputPdf('blob');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = pdfName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast(`✅ ${pdfName} 다운로드 완료!`);
+    } catch (e) {
+      showToast('⚠️ PDF 자동 저장 실패 — 우측 [인쇄] 버튼으로 PDF 저장을 이용해 주세요.');
+    } finally {
+      setIsPdfDownloading(false);
+    }
+  };
+
+  const runReportPrint = () => {
+    const prevTitle = document.title;
+    const baseTitle = String(reportPreview.filename || reportPreview.title || '보고서').replace(/\.pdf$/i, '');
+    document.title = baseTitle;
+    try {
+      window.print();
+    } catch (e) {}
+    setTimeout(() => {
+      document.title = prevTitle;
+    }, 500);
+  };
+
+  // PDF다운 또는 인쇄 버튼 클릭 후 미리보기 열리면 자동 실행
+  useEffect(() => {
+    if (!reportPreview.open || !reportPreview.openedAt) return;
+    const timer = setTimeout(() => {
+      if (reportPreview.mode === 'pdf') {
+        runPdfDownload(reportPreview.filename);
+      } else if (reportPreview.mode === 'print') {
+        runReportPrint();
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [reportPreview.openedAt]);
   // 모듈별 운영 데이터
   const [parkingCars, setParkingCars] = useState(() => sortParkingCars(DEFAULT_PARKING_CARS));
   const [checkedCarIds, setCheckedCarIds] = useState([]);
@@ -2659,13 +2756,18 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
           ? nightRecords
           : nightRecords.filter((r) => (!nightDateFilter.start || r.date >= nightDateFilter.start) && (!nightDateFilter.end || r.date <= nightDateFilter.end));
 
-      const exportNight = (mode) => {
+     const exportNight = (mode) => {
         const rows = (filteredNight.length ? filteredNight : nightRecords)
           .map(
-            (r, idx) => `<tr><td>${idx + 1}</td><td><b>${r.floor}</b></td><td style="white-space:pre-line;"><b>${r.brandName}</b></td><td><div style="display:flex;align-items:center;justify-content:center;gap:8px;"><div>${r.beforePhoto ? `<img src="${r.beforePhoto}" width="110" height="86"/>` : '-'}<div style="color:#dc2626;font-weight:900;">${r.issue}</div></div><div>▶</div><div>${r.afterPhoto ? `<img src="${r.afterPhoto}" width="110" height="86"/>` : '-'}<div style="color:#2563eb;font-weight:900;">${r.resolution}</div></div></div></td><td>${formatShortDate(r.date)}<br/>${r.time}</td></tr>`
+            (r, idx) => `<tr><td style="width:28px;">${idx + 1}</td><td style="width:34px;"><b>${r.floor}</b></td><td style="min-width:74px;white-space:pre-line;word-break:keep-all;"><b>${r.brandName}</b></td><td><div style="display:flex;align-items:center;justify-content:center;gap:6px;"><div>${r.beforePhoto ? `<img src="${r.beforePhoto}" width="92" height="72"/>` : '-'}<div style="color:#dc2626;font-weight:900;font-size:11px;">${r.issue}</div></div><div>▶</div><div>${r.afterPhoto ? `<img src="${r.afterPhoto}" width="92" height="72"/>` : '-'}<div style="color:#2563eb;font-weight:900;font-size:11px;">${r.resolution}</div></div></div></td><td style="min-width:60px;white-space:nowrap;">${formatShortDate(r.date)}<br/>${r.time}</td></tr>`
           )
           .join('');
-        exportHtmlReport(mode, `야간보안점검_결과표_${getTodayIso()}.html`, `(${branchName}) 야간 보안점검 결과표`, `<h2>(${branchName}) 야간 보안점검 결과표</h2><table><thead><tr><th>NO</th><th>층</th><th>브랜드명</th><th>사진 (발견/해결)</th><th>완료시간</th></tr></thead><tbody>${rows}</tbody></table>`);
+        exportHtmlReport(
+          mode,
+          `야간보안점검_결과표_${getTodayIso()}.html`,
+          `(${branchName}) 야간 보안점검 결과표`,
+          `<h2>(${branchName}) 야간 보안점검 결과표</h2><table><thead><tr><th>NO</th><th>층</th><th>브랜드명</th><th>사진 (발견/해결)</th><th>완료시간</th></tr></thead><tbody>${rows}</tbody></table>`
+        );
       };
 
       return (
@@ -2768,7 +2870,7 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
           <div className="grid grid-cols-4 gap-1.5 mb-2.5">
             <button type="button" onClick={() => exportNight('share')} className="bg-amber-300 text-slate-900 font-black py-2 rounded-xl text-[11px]">공유</button>
             <button type="button" onClick={() => exportNight('download')} className="bg-emerald-600 text-white font-black py-2 rounded-xl text-[11px]">html다운</button>
-            <button type="button" onClick={() => exportNight('pdf')} className="bg-red-600 text-white font-black py-2 rounded-xl text-[11px]">PDF</button>
+            <button type="button" onClick={() => exportNight('pdf')} className="bg-red-600 text-white font-black py-2 rounded-xl text-[11px]">PDF다운</button>
             <button type="button" onClick={() => exportNight('print')} className="bg-sky-500 text-white font-black py-2 rounded-xl text-[11px]">인쇄</button>
           </div>
           <div className="flex gap-3">
@@ -4948,7 +5050,86 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
   // ============================================================================
   // 11. 전체 레이아웃 렌더링 (전체화면 앱 모드 vs 스튜디오 워크스페이스 모드)
   // ============================================================================
-  if (fullscreenApp) {
+// ============================================================================
+  // 11. 전체 레이아웃 렌더링 (결과표 미리보기 / 전체화면 앱 / 스튜디오 모드)
+  // ============================================================================
+  if (reportPreview.open) {
+    return (
+      <div className="min-h-screen bg-white text-slate-900 flex flex-col">
+        <style>{`
+          .bms-report-sheet { font-family: 'Malgun Gothic', -apple-system, sans-serif; color: #111; background: #fff; }
+          .bms-report-sheet h2 { background: #1f497d; color: #fff; padding: 10px 14px; border-radius: 10px; text-align: center; margin: 0 0 12px; font-size: 16px; font-weight: 900; }
+          .bms-report-sheet table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          .bms-report-sheet th, .bms-report-sheet td { border: 1px solid #333; padding: 5px 4px; text-align: center; vertical-align: middle; }
+          .bms-report-sheet th { background: #e2e8f0; font-weight: 900; }
+          .bms-report-sheet img { border-radius: 6px; object-fit: cover; display: inline-block; }
+          @media print {
+            .no-print { display: none !important; }
+            body { margin: 0 !important; background: #fff !important; }
+            .bms-report-sheet { padding: 0 !important; }
+          }
+        `}</style>
+
+        {toastMsg && (
+          <div className="no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-[10000] bg-slate-900/95 text-yellow-300 font-black px-4 py-2.5 rounded-2xl shadow-2xl border border-yellow-400 text-xs max-w-[92vw] text-center">
+            {toastMsg}
+          </div>
+        )}
+
+        {/* 상단 고정 바: 좌측상단 X 닫기(이전화면 복귀) + 파일명 + PDF다운/인쇄 */}
+        <div
+          className="no-print sticky top-0 z-50 bg-slate-900 text-white px-3 pb-2.5 flex items-center justify-between gap-2 shadow-lg"
+          style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+        >
+          <button
+            type="button"
+            onClick={() => setReportPreview((p) => ({ ...p, open: false }))}
+            className="w-9 h-9 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black flex items-center justify-center shadow shrink-0 active:scale-95"
+            title="이전 화면으로 돌아가기"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <div className="flex-1 min-w-0 px-1">
+            <div className="text-[11px] font-black text-yellow-300 truncate">{reportPreview.filename}</div>
+            <div className="text-[10px] text-slate-300 truncate">좌측 상단 [X]를 누르면 이전 화면으로 돌아갑니다</div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={isPdfDownloading}
+              onClick={() => runPdfDownload(reportPreview.filename)}
+              className="px-2.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-black text-[11px] flex items-center gap-1 shadow"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{isPdfDownloading ? '생성중' : 'PDF다운'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={runReportPrint}
+              className="px-2.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-black text-[11px] flex items-center gap-1 shadow"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>인쇄</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 출력/PDF 변환 대상 본문 */}
+        <div className="flex-1 overflow-auto p-3 max-w-3xl w-full mx-auto">
+          <div
+            ref={reportSheetRef}
+            className="bms-report-sheet"
+            dangerouslySetInnerHTML={{ __html: reportPreview.htmlBody }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (fullscreenApp) {  
+        if (fullscreenApp) {
     return (
       <div className="min-h-screen bg-slate-900 relative flex flex-col items-center justify-center">
         {studioOverlays}
