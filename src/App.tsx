@@ -426,22 +426,75 @@ const loadHtml2PdfLib = () => {
   return html2PdfLoaderPromise;
 };
 
+// 긴 테이블을 A4 단위로 분할해 2페이지 이후에도 표 첫줄(thead)이 반복 출력되도록 변환
+const buildPaginatedReportHtml = (htmlBody) => {
+  try {
+    if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
+      return `<div class="pdf-page-block">${htmlBody}</div>`;
+    }
+    const parser = new DOMParser();
+    const parsedDoc = parser.parseFromString(`<div id="bms-pdf-root">${htmlBody}</div>`, 'text/html');
+    const root = parsedDoc.getElementById('bms-pdf-root');
+    if (!root) return `<div class="pdf-page-block">${htmlBody}</div>`;
+
+    const tables = root.querySelectorAll('table');
+    // 단일 표 보고서(보안점검/주차적발/작업목록/환경개선/수광비)만 자동 분할
+    if (tables.length !== 1) return `<div class="pdf-page-block">${htmlBody}</div>`;
+
+    const table = tables[0];
+    const thead = table.querySelector('thead');
+    const tbody = table.querySelector('tbody');
+    if (!thead || !tbody) return `<div class="pdf-page-block">${htmlBody}</div>`;
+
+    const allRows = Array.from(tbody.querySelectorAll('tr'));
+    const hasImages = Boolean(tbody.querySelector('img'));
+    const rowsPerPage = hasImages ? 7 : 22;
+
+    if (allRows.length <= rowsPerPage) {
+      return `<div class="pdf-page-block">${htmlBody}</div>`;
+    }
+
+    const headingEl = root.querySelector('h2');
+    const headingHtml = headingEl ? headingEl.outerHTML : '';
+    const theadHtml = thead.outerHTML;
+    const totalPages = Math.ceil(allRows.length / rowsPerPage);
+
+    const pagesHtml = [];
+    for (let p = 0; p < totalPages; p++) {
+      const chunk = allRows.slice(p * rowsPerPage, (p + 1) * rowsPerPage);
+      const rowsHtml = chunk.map((tr) => tr.outerHTML).join('');
+      const isLast = p === totalPages - 1;
+      pagesHtml.push(
+        `<div class="pdf-page-block" style="${isLast ? '' : 'page-break-after:always;break-after:page;margin-bottom:18px;'}">
+          ${p === 0 ? headingHtml : ''}
+          <div style="text-align:right;font-size:10px;font-weight:900;color:#475569;margin-bottom:4px;">(${p + 1} / ${totalPages} 페이지)</div>
+          <table>${theadHtml}<tbody>${rowsHtml}</tbody></table>
+        </div>`
+      );
+    }
+    return pagesHtml.join('');
+  } catch (e) {
+    return `<div class="pdf-page-block">${htmlBody}</div>`;
+  }
+};
+
 // 앱 내부 결과표 미리보기(좌측상단 X 닫기 포함) 연결 핸들러
 let openReportPreviewHandler = null;
 
 const exportHtmlReport = async (mode, filename, title, htmlBody) => {
-  const fullHtml = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>${title}</title><style>body{font-family:'Malgun Gothic',sans-serif;margin:16px;color:#111;background:#fff}h2{background:#1f497d;color:#fff;padding:10px 14px;border-radius:10px;text-align:center;margin:0 0 12px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #333;padding:6px;text-align:center;vertical-align:middle}th{background:#e2e8f0;font-weight:900}img{border-radius:6px;object-fit:cover}@media print{.no-print{display:none!important}body{margin:6mm}}</style></head><body>${htmlBody}</body></html>`;
+  const fullHtml = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>${title}</title><style>body{font-family:'Malgun Gothic',sans-serif;margin:16px;color:#111;background:#fff}h2{background:#1f497d;color:#fff;padding:10px 14px;border-radius:10px;text-align:center;margin:0 0 12px}table{width:100%;border-collapse:collapse;font-size:12px}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border:1px solid #333;padding:6px;text-align:center;vertical-align:middle}th{background:#e2e8f0;font-weight:900}img{border-radius:6px;object-fit:cover}@media print{.no-print{display:none!important}body{margin:6mm}}</style></head><body>${htmlBody}</body></html>`;
 
   if (mode === 'print' || mode === 'pdf') {
     const baseName = String(filename || title || '보고서').replace(/\.(html|pdf)$/i, '');
     const pdfFilename = `${baseName}.pdf`;
+    const paginatedHtml = buildPaginatedReportHtml(htmlBody);
     if (typeof openReportPreviewHandler === 'function') {
       openReportPreviewHandler({
         open: true,
         mode,
         title,
         filename: pdfFilename,
-        htmlBody,
+        htmlBody: paginatedHtml,
         openedAt: Date.now()
       });
       return true;
@@ -1237,7 +1290,7 @@ export default function App() {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastMsg(''), 3200);
   };
-// 결과표 미리보기(좌측상단 X 닫기) 및 PDF 다운로드 상태
+// 결과표 미리보기(좌측상단 X 닫기) 및 PDF·사진첩 저장 상태
   const [reportPreview, setReportPreview] = useState({
     open: false,
     mode: 'print',
@@ -1247,45 +1300,177 @@ export default function App() {
     openedAt: 0
   });
   const [isPdfDownloading, setIsPdfDownloading] = useState(false);
+  const [isImageSaving, setIsImageSaving] = useState(false);
+  const [preparedExport, setPreparedExport] = useState({ openedAt: 0, pdfFile: null, pngFiles: [] });
   const reportSheetRef = useRef(null);
 
   useEffect(() => {
-    openReportPreviewHandler = (payload) => setReportPreview(payload);
+    openReportPreviewHandler = (payload) => {
+      setPreparedExport({ openedAt: 0, pdfFile: null, pngFiles: [] });
+      setReportPreview(payload);
+    };
     return () => {
       openReportPreviewHandler = null;
     };
   }, []);
 
-  const runPdfDownload = async (targetFilename) => {
-    if (!reportSheetRef.current || isPdfDownloading) return;
-    setIsPdfDownloading(true);
-    showToast('📄 PDF 파일을 생성하고 있습니다...');
+  // A4 고정폭(740px)으로 페이지별 캔버스 생성 (모바일 1페이지 깨짐 방지 + 첫줄 헤더 반복)
+  const buildReportExportFiles = async (htmlBody, targetFilename) => {
+    const html2pdf = await loadHtml2PdfLib();
+    const rawName = String(targetFilename || `보고서_${getTodayIso()}.pdf`);
+    const baseName = rawName.replace(/\.(pdf|html|png)$/i, '');
+    const pdfName = `${baseName}.pdf`;
+
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;z-index:-1;';
+    const host = document.createElement('div');
+    host.className = 'bms-report-sheet';
+    host.style.cssText = 'width:740px;background:#ffffff;padding:10px;box-sizing:border-box;font-family:"Malgun Gothic",sans-serif;color:#111;';
+    host.innerHTML = `<style>
+      .bms-report-sheet h2{background:#1f497d;color:#fff;padding:10px 14px;border-radius:10px;text-align:center;margin:0 0 10px;font-size:17px;font-weight:900}
+      .bms-report-sheet table{width:100%;border-collapse:collapse;font-size:12px}
+      .bms-report-sheet th,.bms-report-sheet td{border:1px solid #333;padding:6px 5px;text-align:center;vertical-align:middle}
+      .bms-report-sheet th{background:#e2e8f0;font-weight:900}
+      .bms-report-sheet img{border-radius:6px;object-fit:cover;display:inline-block}
+    </style>${htmlBody}`;
+    wrapper.appendChild(host);
+    document.body.appendChild(wrapper);
+
     try {
-      const html2pdf = await loadHtml2PdfLib();
-      const rawName = String(targetFilename || `보고서_${getTodayIso()}.pdf`);
-      const pdfName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
-      const opt = {
-        margin: [8, 6, 8, 6],
-        filename: pdfName,
-        image: { type: 'jpeg', quality: 0.92 },
-        html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff' },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
-      };
-      const blob = await html2pdf().set(opt).from(reportSheetRef.current).outputPdf('blob');
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = pdfName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      showToast(`✅ ${pdfName} 다운로드 완료!`);
+      await new Promise((r) => setTimeout(r, 180));
+      const blocks = Array.from(host.querySelectorAll('.pdf-page-block'));
+      const targets = blocks.length ? blocks : [host];
+      const canvases = [];
+
+      for (const blk of targets) {
+        const canvas = await html2pdf()
+          .set({
+            margin: 0,
+            html2canvas: { scale: 2, useCORS: true, logging: false, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: 800 }
+          })
+          .from(blk)
+          .toCanvas()
+          .get('canvas');
+        canvases.push(canvas);
+      }
+
+      // 1) 페이지별 PNG 이미지 파일 생성 (모바일 사진첩 저장용)
+      const pngFiles = [];
+      for (let i = 0; i < canvases.length; i++) {
+        const pngBlob = await new Promise((resolve) => canvases[i].toBlob((b) => resolve(b), 'image/png'));
+        if (pngBlob) {
+          const suffix = canvases.length > 1 ? `_${i + 1}P` : '';
+          pngFiles.push(new File([pngBlob], `${baseName}${suffix}.png`, { type: 'image/png' }));
+        }
+      }
+
+      // 2) 페이지별 캔버스를 A4 비율로 PDF에 삽입 (1페이지 빈화면/행 잘림 원천 차단)
+      const tiny = document.createElement('div');
+      tiny.style.cssText = 'width:8px;height:8px;background:#fff;';
+      host.appendChild(tiny);
+      const pdf = await html2pdf()
+        .set({ margin: 0, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } })
+        .from(tiny)
+        .toPdf()
+        .get('pdf');
+
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const marginX = 6;
+      const marginY = 8;
+      const maxW = pageW - marginX * 2;
+      const maxH = pageH - marginY * 2;
+
+      canvases.forEach((canvas) => {
+        pdf.addPage();
+        const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
+        const drawW = canvas.width * ratio;
+        const drawH = canvas.height * ratio;
+        const offsetX = marginX + (maxW - drawW) / 2;
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', offsetX, marginY, drawW, drawH);
+      });
+      pdf.deletePage(1);
+
+      const pdfBlob = pdf.output('blob');
+      const pdfFile = new File([pdfBlob], pdfName, { type: 'application/pdf' });
+      return { pdfFile, pngFiles };
+    } finally {
+      if (wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
+    }
+  };
+
+  const triggerBlobDownload = (blobOrFile, filename) => {
+    const url = URL.createObjectURL(blobOrFile);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const runPdfDownload = async (targetFilename, fromUserTap = true) => {
+    if (isPdfDownloading) return;
+    setIsPdfDownloading(true);
+    try {
+      let pdfFile = preparedExport.openedAt === reportPreview.openedAt ? preparedExport.pdfFile : null;
+      if (!pdfFile) {
+        showToast('📄 PDF 파일을 생성하고 있습니다...');
+        const built = await buildReportExportFiles(reportPreview.htmlBody, targetFilename || reportPreview.filename);
+        setPreparedExport({ openedAt: reportPreview.openedAt, pdfFile: built.pdfFile, pngFiles: built.pngFiles });
+        pdfFile = built.pdfFile;
+      }
+      const isMobileUa = typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+      if (fromUserTap && isMobileUa && navigator.share && navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        try {
+          await navigator.share({ title: pdfFile.name, files: [pdfFile] });
+          showToast(`✅ ${pdfFile.name} 저장/공유 완료!`);
+          return;
+        } catch (err) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
+      triggerBlobDownload(pdfFile, pdfFile.name);
+      showToast(`✅ ${pdfFile.name} 다운로드 완료!`);
     } catch (e) {
-      showToast('⚠️ PDF 자동 저장 실패 — 우측 [인쇄] 버튼으로 PDF 저장을 이용해 주세요.');
+      showToast('⚠️ PDF 생성 실패 — 우측 [인쇄] 버튼으로 PDF 저장을 이용해 주세요.');
     } finally {
       setIsPdfDownloading(false);
+    }
+  };
+
+  // 모바일 사진첩(사진/이미지)과 동일한 위치로 저장하기 (.png 이미지 변환 후 네이티브 공유/저장)
+  const runImageSave = async () => {
+    if (isImageSaving) return;
+    setIsImageSaving(true);
+    try {
+      let pngFiles = preparedExport.openedAt === reportPreview.openedAt ? preparedExport.pngFiles : [];
+      if (!pngFiles.length) {
+        showToast('🖼️ 사진첩 저장용 이미지를 생성하고 있습니다...');
+        const built = await buildReportExportFiles(reportPreview.htmlBody, reportPreview.filename);
+        setPreparedExport({ openedAt: reportPreview.openedAt, pdfFile: built.pdfFile, pngFiles: built.pngFiles });
+        pngFiles = built.pngFiles;
+      }
+      if (!pngFiles.length) {
+        showToast('⚠️ 이미지 생성에 실패했습니다.');
+        return;
+      }
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: pngFiles })) {
+        try {
+          await navigator.share({ title: reportPreview.title || '결과표 이미지', files: pngFiles });
+          showToast(`✅ 공유창에서 [이미지 저장]을 누르면 사진첩에 저장됩니다! (${pngFiles.length}장)`);
+          return;
+        } catch (err) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
+      pngFiles.forEach((f) => triggerBlobDownload(f, f.name));
+      showToast(`✅ 이미지 ${pngFiles.length}장 다운로드 완료!`);
+    } catch (e) {
+      showToast('⚠️ 이미지 저장 중 오류가 발생했습니다.');
+    } finally {
+      setIsImageSaving(false);
     }
   };
 
@@ -1301,17 +1486,39 @@ export default function App() {
     }, 500);
   };
 
-  // PDF다운 또는 인쇄 버튼 클릭 후 미리보기 열리면 자동 실행
+  // 미리보기 열릴 때 PDF·이미지 사전 생성 (PC는 자동 다운로드, 모바일은 터치 즉시 저장 대기)
   useEffect(() => {
     if (!reportPreview.open || !reportPreview.openedAt) return;
-    const timer = setTimeout(() => {
-      if (reportPreview.mode === 'pdf') {
-        runPdfDownload(reportPreview.filename);
-      } else if (reportPreview.mode === 'print') {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (reportPreview.mode === 'print') {
         runReportPrint();
+        return;
       }
-    }, 350);
-    return () => clearTimeout(timer);
+      if (reportPreview.mode === 'pdf') {
+        setIsPdfDownloading(true);
+        try {
+          const built = await buildReportExportFiles(reportPreview.htmlBody, reportPreview.filename);
+          if (cancelled) return;
+          setPreparedExport({ openedAt: reportPreview.openedAt, pdfFile: built.pdfFile, pngFiles: built.pngFiles });
+          const isMobileUa = typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+          if (!isMobileUa) {
+            triggerBlobDownload(built.pdfFile, built.pdfFile.name);
+            showToast(`✅ ${built.pdfFile.name} 다운로드 완료!`);
+          } else {
+            showToast('✅ 준비 완료! 상단 [사진저장](사진첩) 또는 [PDF다운]을 눌러 저장하세요.');
+          }
+        } catch (e) {
+          if (!cancelled) showToast('⚠️ 상단 [PDF다운] 또는 [사진저장] 버튼을 눌러주세요.');
+        } finally {
+          if (!cancelled) setIsPdfDownloading(false);
+        }
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [reportPreview.openedAt]);
   // 모듈별 운영 데이터
   const [parkingCars, setParkingCars] = useState(() => sortParkingCars(DEFAULT_PARKING_CARS));
