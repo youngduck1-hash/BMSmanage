@@ -2234,6 +2234,87 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
     }
   };
 
+  // 수광비 클라우드 수동/자동 불러오기
+  const syncUtilityFromCloud = async (showFeedback = false) => {
+    if (syncPaused) {
+      if (showFeedback) showToast('⏸️ 현재 자동연동 정지 상태입니다.');
+      return;
+    }
+    try {
+      if (isFirebaseReal && !user && authRef.current && !authRef.current.currentUser) {
+        await signInAnonymously(authRef.current).catch(() => null);
+      }
+      if (!isFirebaseReal || !dbRef.current) {
+        if (showFeedback) showToast(`⚠️ 클라우드 미연결: ${cloudErrorMsg || '서버설정을 확인해주세요.'}`);
+        return;
+      }
+      const snap = await getDoc(doc(dbRef.current, 'artifacts', APP_ID, 'public', 'data', 'bms_cloud_store', 'utility_book_v2'));
+      setCloudConnected(true);
+      if (!snap.exists()) {
+        if (showFeedback) showToast('ℹ️ 클라우드에 저장된 수광비 자료가 아직 없습니다. [클라우드저장]을 먼저 눌러주세요.');
+        return;
+      }
+      const data = snap.data() || {};
+      const parsed = safeParseJson(data.payloadJson);
+      const ts = Number(data.updatedAtMs) || Date.now();
+      if (parsed && parsed.elec && (showFeedback || ts > lastUtilityTsRef.current)) {
+        lastUtilityTsRef.current = ts;
+        const normalized = normalizeUtilityBook(parsed);
+        setUtilityBook(normalized);
+        await idbSetItem('utility_book_v2', { data: normalized, updatedAtMs: ts });
+        setUtilitySyncState('synced');
+        if (showFeedback) showToast('✅ 최신 수광비 자료를 클라우드에서 불러왔습니다!');
+      } else if (showFeedback) {
+        showToast('✅ 이미 최신 수광비 자료입니다.');
+      }
+    } catch (e) {
+      const errMsg = formatFirebaseError(e);
+      setUtilitySyncState('error');
+      setCloudErrorMsg(errMsg);
+      if (showFeedback) showToast(`⚠️ 수광비 동기화 오류: ${errMsg}`);
+    }
+  };
+
+  // 수광비 수정 즉시 로컬 저장 + 자동 클라우드 업로드 (입력 0.7초 디바운스 / 붙여넣기 즉시)
+  const commitUtilityBook = (nextBook, { immediate = false, toastMsg = '' } = {}) => {
+    const normalized = normalizeUtilityBook(nextBook);
+    const nowMs = Date.now();
+    lastUtilityTsRef.current = nowMs;
+    setUtilityBook(normalized);
+    idbSetItem('utility_book_v2', { data: normalized, updatedAtMs: nowMs });
+
+    if (utilityAutoSaveTimerRef.current) {
+      clearTimeout(utilityAutoSaveTimerRef.current);
+      utilityAutoSaveTimerRef.current = null;
+    }
+
+    const pushToCloud = async () => {
+      setUtilitySyncState('saving');
+      const ok = await saveStoreDoc('utility_book_v2', normalized, toastMsg);
+      setUtilitySyncState(ok ? 'synced' : syncPaused ? '' : 'error');
+    };
+
+    if (immediate) {
+      pushToCloud();
+    } else {
+      setUtilitySyncState('saving');
+      utilityAutoSaveTimerRef.current = setTimeout(() => {
+        pushToCloud();
+      }, 700);
+    }
+  };
+
+  // 수광비 화면(21P~28P) 진입 및 모바일 앱 복귀 시 최신 자료 자동 동기화
+  useEffect(() => {
+    if (syncPaused || !authReady || !isFirebaseReal || page < 21 || page > 28) return;
+    syncUtilityFromCloud(false);
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') syncUtilityFromCloud(false);
+    };
+    document.addEventListener('visibilitychange', handleVisible);
+    return () => document.removeEventListener('visibilitychange', handleVisible);
+  }, [page, authReady, isFirebaseReal, syncPaused]);
+
   const saveSingleNightToCloud = async (rec) => {
     if (syncPaused) return { ok: false, reason: 'paused' };
     const clean = {
@@ -4675,15 +4756,15 @@ const saveStoreDoc = async (docId, payload, toastSuccess = '저장 완료!') => 
             <button type="button" onClick={() => exportAn1('print')} className="bg-sky-500 text-white font-black py-2 rounded-xl text-[11px]">인쇄</button>
           </div>
           <div className="flex gap-3">
-            <button type="button" onClick={() => setPage(22)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
-            <button type="button" onClick={() => setPage(27)} className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-xl shadow-lg">다음 →</button>
+            <button type="button" onClick={() => setPage(21)} className="flex-[0.42] bg-slate-300 font-black py-3.5 rounded-2xl text-lg">←이전</button>
+            <button type="button" onClick={() => setPage(26)} className="flex-1 bg-[#2952ff] text-white font-black py-3.5 rounded-2xl text-xl shadow-lg">다음 →</button>
           </div>
           {renderFooterBar()}
         </PageShell>
       );
     }
 
-  // --- PAGE 27: 수광비 분석(2) (누적 및 월별 상세 비교) ---
+    // --- PAGE 26: 수광비 분석(1) (4종 기간·년도 비교) ---
     if (page === 27) {
       const activeCat2 = UTILITY_CATEGORIES.find((c) => c.key === an2Category) || UTILITY_CATEGORIES[0];
       const mMin = Math.min(an2MonthStart, an2MonthEnd);
